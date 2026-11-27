@@ -284,28 +284,34 @@ def findKey(key):
 def timeVisible(round):
     # How much less showing each round: maxtime-mintime / steps
     kt = int(((mt-it)/steps))
-    print("Time step is: " + str(kt))  # print only for testing
+    #print("Time step is: " + str(kt))  # print only for testing
     if int(mt-(kt*round)) >= it:
         return int(mt-(kt*round))
     else:
         return int(it)
 
-def drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center):
-    #if center:
-    if (width/2)-80 <= x <= (width/2)+80:
-        x = x + 80
-    if (height/2)-80 <= y <= (height/2)+80:
-        y = y + 80
+# Draw distracting false numbers in 5-6 minus calculation style around screen 
 
-    
+def drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center):
+    xc = width/2 #x center (origin)
+    yc = height/2 #y center (origin)
+
+    #x distance from center
+    if x < xc: xd = xc-x
+    if x > xc: xd = xc+x
+
+    #y distance from center
+    if y < yc: yd = yc-y
+    if y > yc: yd = yc+y 
+
     if x < width/2:
         if y < height/2: #left upper
             #fake left lower
-            image = cv2.putText(blank_image, fa1, (x, height-y), font, 1, (255, 255, 0), 2)
+            image = cv2.putText(blank_image, fa1, (int(max(10,xc-yd)), int(min(height-30,yc+xd))), font, 1, (255, 255, 0), 2)
             #fake right lower
-            image = cv2.putText(blank_image, fa2, (width-x, height-y), font, 1, (255, 255, 0), 2)
+            image = cv2.putText(blank_image, fa2, (int(min(width-50,xc+xd)), int(min(height-30,yc+yd))), font, 1, (255, 255, 0), 2)
             #fake right upper
-            image = cv2.putText(blank_image, fa3, (width-x, y), font, 1, (255, 255, 0), 2)
+            image = cv2.putText(blank_image, fa3, (int(min(width-50,xc-yd)), int(max(30,yc-xd))), font, 1, (255, 255, 0), 2)
             if center:
                 #fake left upper
                 image = cv2.putText(blank_image, fa4, (x, y), font, 1, (255, 255, 0), 2)
@@ -315,6 +321,7 @@ def drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center):
             return image
 
         else: #left lower
+            return image
             #fake left upper
             image = cv2.putText(blank_image, fa1, (x, height-y), font, 1, (255, 255, 0), 2)
             #fake right lower
@@ -329,6 +336,7 @@ def drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center):
                 image = cv2.putText(blank_image, fa4, (int(width/2), int(height/2)), font, 1, (255, 255, 0), 2)
             return image
     else:
+        return image
         if y < height/2: #right upper
             #fake left lower
             image = cv2.putText(blank_image, fa1, (width-x, height-y), font, 1, (255, 255, 0), 2)
@@ -430,7 +438,7 @@ while True:
     fa2 = question(True)
     fa3 = question(True)
     fa4 = question(True)
-    print(f"fa1:{fa1} fa2:{fa2} fa3:{fa3} fa4:{fa4}")
+    #print(f"fa1:{fa1} fa2:{fa2} fa3:{fa3} fa4:{fa4}")
 
     # Form a question string from the generated numbers. 50% chance for the order
     if np.random.choice([0, 1]) == 0:
@@ -472,15 +480,15 @@ while True:
             width/2), int(height/2)), font, 1, (255, 255, 0), 2)
         center = True
 
-    #Draw fake distraction numbers in a-b style
-    #image = drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center)
+    #Draw fake distraction numbers in minus calculation a-b style
+    image = drawDistracion(image,fa1,fa2,fa3,fa4,x,y,center)
 
     # Show question
     cv2.imshow('appi', image)
 
     # Time for how long the question will be visible
     t1 = timeVisible(round)
-    print(t1)
+    #print(t1)
 
     # Here we wait if key is pressed while question is still visible
     key = cv2.waitKey(t1)
