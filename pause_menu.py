@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import webbrowser
 
-from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame
+from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu
 
 
 class PauseMenu:
@@ -27,21 +27,23 @@ class PauseMenu:
     def draw(self):
         d, pg = self.display, self.display.pg
         d.clear()
-        left, top = (d.width-760)//2, (d.height-410)//2
+        left, top = (d.width-760)//2, (d.height-475)//2
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
         label('PAUSED',top)
         label(f'{len(measured_trials(self.session))} / {trial_budget(self.session)} measured answers saved',top+40)
         label('An interrupted question restarts when you continue.',top+77,(160,178,200))
+        calibrating=getattr(d,'calibration_active',False) or getattr(d,'intro_active',False)
         for i,(action,title) in enumerate((('resume','Continue  [P / Space]'),
                                          ('heatmap','Generate and open heatmap  [H]'),
-                                         ('quit','Save and exit  [Q / Esc]'))):
+                                         ('menu','Save and return to main menu  [M / Esc]' if calibrating else 'Save and return to main menu  [M]'),
+                                         ('quit','Save and exit  [Q]' if calibrating else 'Save and exit  [Q / Esc]'))):
             box = pg.Rect(left,top+125+i*65,760,50)
             self.buttons[action] = box
             pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=6)
             d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+18,box.y+15))
-        label(self.notice,top+345,(160,178,200))
-        label('No answers or response time are recorded while paused.',top+380,(160,178,200))
+        label(self.notice,top+410,(160,178,200))
+        label('No answers or response time are recorded while paused.',top+445,(160,178,200))
         pg.display.flip()
 
     def handle(self,event):
@@ -54,6 +56,10 @@ class PauseMenu:
                 action = 'resume'
             elif event.key == pg.K_h:
                 action = 'heatmap'
+            elif event.key == pg.K_m:
+                action = 'menu'
+            elif event.key==pg.K_ESCAPE and (getattr(self.display,'calibration_active',False) or getattr(self.display,'intro_active',False)):
+                action='menu'
             elif event.key in (pg.K_q,pg.K_ESCAPE):
                 action = 'quit'
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
@@ -91,7 +97,12 @@ def pause_session(display, session, path, open_report=False):
                  completed_trials=len(session['trials']))
     session.setdefault('pauses',[]).append(entry)
     save_session(path,session)
-    if PauseMenu(display,session,path).show(open_report) == 'quit':
+    action=PauseMenu(display,session,path).show(open_report)
+    if action in ('menu','quit'):
+        entry['action']=action
+        entry['left_at']=datetime.now(timezone.utc).isoformat()
+        save_session(path,session)
+        if action=='menu':raise ReturnToMenu
         raise QuitGame
     entry['resumed_at'] = datetime.now(timezone.utc).isoformat()
     session['status'] = previous_status

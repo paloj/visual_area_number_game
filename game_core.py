@@ -16,6 +16,10 @@ class QuitGame(Exception):
     pass
 
 
+class ReturnToMenu(QuitGame):
+    pass
+
+
 class PauseGame(Exception):
     def __init__(self, open_report=False):
         self.open_report = open_report
@@ -23,7 +27,10 @@ class PauseGame(Exception):
 
 FIELDS = ["trial", "phase", "kind", "cell", "x", "y", "a", "b", "sampling", "zero_symbol", "question_text",
           "exposure_ms", "actual_exposure_ms", "response", "outcome",
-          "correct", "response_ms"]
+          "correct", "response_ms", "planned_exposure_ms", "exposure_frames", "software_exposure_ms",
+          "timing_mode", "timing_reliable", "timing_flags", "max_present_interval_ms", "onset_interval_ms",
+          "display_check_index", "input_poll_bound_ms", "calibration_block", "calibration_slot", "calibration_accepted", "calibration_exclusion",
+          "wall_undo_cell", "wall_retargeted_from"]
 
 
 def question(rng, allow_zero=False):
@@ -38,8 +45,60 @@ def question_text(target):
     return '+'.join(zero if value == 0 else str(value) for value in (target['a'],target['b']))
 
 
+def balanced_question(seed, index, stream):
+    """Two single-Z questions per shuffled ten; never Z+Z.
+
+    Separate deterministic streams keep practice, center and peripheral balanced
+    independently, including after resume. Nonzero ordered pairs are equiprobable.
+    """
+    block, offset = divmod(index, 10)
+    rng = random.Random(f'{seed}:{stream}:{block}:balanced_z_v1')
+    slots = [True]*2 + [False]*8
+    rng.shuffle(slots)
+    pairs = [(a,b) for a in range(1,9) for b in range(1,10-a)]
+    questions = []
+    for zero in slots:
+        if zero:
+            n = rng.randrange(1,10)
+            questions.append((0,n) if rng.randrange(2) else (n,0))
+        else:
+            questions.append(rng.choice(pairs))
+    return questions[offset]
+
+
+def session_question(session, rng, index, stream):
+    if session.get('question_pool') == 'answer_balanced_z_v2':
+        return answer_first_question(session['seed'],index,stream)
+    if session.get('question_pool') == 'balanced_z_v1':
+        return balanced_question(session['seed'],index,stream)
+    return question(rng,allow_zero=session.get('question_pool','legacy') != 'nonzero')
+
+
+def answer_first_question(seed, index, stream):
+    """Choose balanced totals first, then their operands; exactly 20% single-Z.
+
+    A shuffled 45-question block contains five of each answer 1-9. Its five
+    answer-1 slots must use Z; four other randomly selected slots also use Z.
+    Streams are independent and reproducible across saves and resumes.
+    """
+    block,offset=divmod(index,45)
+    rng=random.Random(f'{seed}:{stream}:{block}:answer_balanced_z_v2')
+    answers=list(range(1,10))*5
+    rng.shuffle(answers)
+    zero_slots={i for i,total in enumerate(answers) if total==1}
+    zero_slots.update(rng.sample([i for i,total in enumerate(answers) if total>1],4))
+    questions=[]
+    for i,total in enumerate(answers):
+        if i in zero_slots:
+            a=0 if rng.randrange(2) else total
+        else:
+            a=rng.randrange(1,total)
+        questions.append((a,total-a))
+    return questions[offset]
+
+
 def make_schedule(width, height, text_width, text_height, repeats, seed, grid=GRID,
-                  allow_zero=False, zero_symbol='0'):
+                  allow_zero=False, zero_symbol='0', question_pool=None):
     """Positions are text centers. Each pass visits every peripheral cell once."""
     if grid < 3 or grid % 2 == 0:
         raise ValueError("Grid size must be an odd number of at least 3")
@@ -63,7 +122,12 @@ def make_schedule(width, height, text_width, text_height, repeats, seed, grid=GR
                                     math.floor((col + 1) * width / grid - text_width / 2 - 8))
                     y = rng.randint(math.ceil(row * height / grid + text_height / 2 + 8),
                                     math.floor((row + 1) * height / grid - text_height / 2 - 8))
-                a, b = question(rng, allow_zero=allow_zero)
+                if question_pool == 'answer_balanced_z_v2':
+                    a,b = answer_first_question(seed,len(schedule)//2,kind)
+                elif question_pool == 'balanced_z_v1':
+                    a,b = balanced_question(seed,len(schedule)//2,kind)
+                else:
+                    a, b = question(rng, allow_zero=allow_zero)
                 schedule.append(dict(kind=kind, cell=target, x=x, y=y, a=a, b=b,
                                      zero_symbol=zero_symbol))
     return schedule
@@ -109,9 +173,15 @@ def adaptive_pair(session):
     middle = rows//2 * columns + columns//2
     stats = cell_stats(session)
     peripheral_count = sum(v["n"] for c, v in stats.items() if c != middle)
-    if peripheral_count >= 24 and not any(v["successes"] for c, v in stats.items() if c != middle):
+    if session.get('adaptive_version',1)<8 and peripheral_count >= 24 and not any(v["successes"] for c, v in stats.items() if c != middle):
         return []
     rng = random.Random(session["seed"] + peripheral_count * 104729)
+    if session.get('adaptive_version',1) >= 3:
+        selection = choose_frontier_v3(session,stats,rng)
+        if selection is None:
+            return []
+        chosen,sampling = selection
+        return adaptive_targets(session,chosen,sampling,rng,peripheral_count)
     candidates = set()
     for cell, stat in stats.items():
         if cell != middle:
@@ -150,16 +220,250 @@ def adaptive_pair(session):
         best = min(priority(c) for c in candidates)
         chosen = rng.choice(sorted(c for c in candidates if priority(c) == best))
         sampling = "frontier"
+    return adaptive_targets(session,chosen,sampling,rng,peripheral_count)
+
+
+def adaptive_targets(session, chosen, sampling, rng, peripheral_count):
+    columns,rows = layout(session)
+    middle = rows//2*columns+columns//2
     pair = []
     for kind, cell in (("center", middle), ("peripheral", chosen)):
         row, col = divmod(cell, columns)
         x = round(session["width"]/2 + (col-columns//2)*session["spacing"])
         y = round(session["height"]/2 + (row-rows//2)*session["spacing"])
-        a, b = question(rng, allow_zero=session.get("question_pool", "legacy") != "nonzero")
+        a, b = session_question(session,rng,peripheral_count,kind)
         pair.append(dict(kind=kind, cell=cell, x=x, y=y, a=a, b=b,
                          zero_symbol=session.get('zero_symbol','0'),
                          sampling="baseline" if kind == "center" else sampling))
     return pair
+
+
+def choose_frontier_v3(session, stats, rng):
+    """60% outward/confirmation, 30% uncertain edges, 10% interior checks.
+
+    Empty categories fall back to other useful work. New locations must neighbor
+    fixation or a site with >=2 successes and >=75% accuracy. Direction balancing
+    spreads exploration without imposing a contour or making distant jumps.
+    """
+    columns,rows = layout(session)
+    policy=dict(weights=[8,7,4,1],gap_target=3,success_threshold=2,gap_tolerance=.25)
+    if session.get('adaptive_version',1)>=5:
+        from sampling_modes import expansion_policy
+        policy=expansion_policy(session.get('expansion_pace','balanced'),session.get('sampling_preference','balanced'))
+    middle = rows//2*columns+columns//2
+    def neighbors(cell):
+        row,col = divmod(cell,columns)
+        return {r*columns+c for r in range(max(0,row-1),min(rows,row+2))
+                for c in range(max(0,col-1),min(columns,col+2)) if (r,c)!=(row,col)}
+    def distance(cell):
+        row,col=divmod(cell,columns)
+        return (row-rows//2)**2+(col-columns//2)**2
+    def sector(cell):
+        row,col=divmod(cell,columns)
+        return int((math.atan2(row-rows//2,col-columns//2)+math.pi/8)%(2*math.pi)/(math.pi/4))
+    efficient=session.get('adaptive_version',1)>=6 and session.get('sampling_mode')!='fill_gaps'
+    supported=set()
+    settled=set()
+    if efficient:
+        # Local evidence accelerates exploration, never supplies missing results.
+        good={c for c,v in stats.items() if v['n'] and v['accuracy']>=.9}
+        for c,v in stats.items():
+            if not v['n'] or c==middle:continue
+            nearby=neighbors(c)
+            good_nearby=nearby & good
+            if len(good_nearby)>=3 and sum(stats[k]['successes'] for k in good_nearby)>=5 and not any(
+                    stats[k]['n'] and stats[k]['accuracy']<.75 for k in nearby):
+                supported.add(c)
+                if v['accuracy']==1 or (v['n']>=5 and v['accuracy']>=.8):settled.add(c)
+    qualified={c for c,v in stats.items() if c != middle and v['successes']>=policy['success_threshold'] and v['accuracy']>=.75}
+    if efficient and session.get('expansion_pace','balanced')!='slow':
+        qualified.update(c for c in supported if stats[c]['accuracy']==1)
+    records=[r for r in measured_trials(session) if r['kind']=='peripheral']
+    central=[r for r in measured_trials(session) if r['kind']=='center']
+    recent=records[-32:]
+    rapid=(session.get('adaptive_version',1)>=7 and efficient and
+           session.get('expansion_pace','balanced')!='slow' and len(recent)==32 and
+           sum(r['correct'] and r.get('timing_reliable') is not False for r in recent)>=31 and
+           len(central)>=16 and sum(r['correct'] for r in central[-16:])>=15)
+    discovery=set()
+    if rapid:
+        # Bounded coarse discovery from measured successes. Never infer skipped data.
+        failures={c for c,v in stats.items() if v['n'] and v['accuracy']<.75}
+        for anchor in qualified:
+            if stats[anchor]['successes']<2 or stats[anchor]['accuracy']<.9:continue
+            ar,ac=divmod(anchor,columns)
+            if any(max(abs(ar-f//columns),abs(ac-f%columns))<=2 for f in failures):continue
+            for dr in (-1,0,1):
+                for dc in (-1,0,1):
+                    if dr==dc==0:continue
+                    nr,nc=ar+2*dr,ac+2*dc
+                    if not(0<=nr<rows and 0<=nc<columns):continue
+                    candidate=nr*columns+nc
+                    if stats[candidate]['n'] and not (stats[candidate]['n']==1 and stats[candidate]['accuracy']==1):continue
+                    if distance(candidate)<=distance(anchor):continue
+                    if any(max(abs(nr-f//columns),abs(nc-f%columns))<=1 for f in failures):continue
+                    discovery.add(candidate)
+    opened=set()
+    for c in qualified | {middle}:
+        opened.update(neighbors(c))
+    eligible={c for c in opened if c != middle and stats[c]['n']<session['repeats']
+              and not (stats[c]['n']>=3 and stats[c]['successes']==0)}
+    outward={c for c in eligible if stats[c]['n']==0 or
+             (stats[c]['successes']==stats[c]['n'] and c not in qualified and stats[c]['n']<policy['success_threshold'])}
+    uncertain={c for c in eligible if stats[c]['n'] and stats[c]['successes']<stats[c]['n'] and c not in settled}
+    interior=eligible & qualified
+    if efficient:interior-=settled
+    groups={'outward':outward,'edge_repeat':uncertain,'interior_check':interior,'discovery':discovery}
+    probes=set()
+    if session.get('adaptive_version',1)>=8 and session.get('sampling_mode')!='fill_gaps':
+        failed={c for c,v in stats.items() if c!=middle and v['n']>=2 and v['successes']==0}
+        if failed:
+            # Failures are observations at points, not walls. Alternate local
+            # searches beyond a patch with wider searches for disconnected islands.
+            boundaries={direction:min(distance(c) for c in failed if sector(c)==direction)
+                        for direction in {sector(c) for c in failed}}
+            probes={c for c,v in stats.items() if c!=middle and
+                    (not v['n'] or (v['n']==1 and v['successes']==1)) and
+                    sector(c) in boundaries and distance(c)>boundaries[sector(c)]}
+            local_region=set()
+            for f in failed:
+                fr,fc=divmod(f,columns)
+                local_region.update(r*columns+c for r in range(max(0,fr-4),min(rows,fr+5))
+                                    for c in range(max(0,fc-4),min(columns,fc+5)))
+            near=probes & local_region
+            if near and rng.random()<.75:probes=near
+    groups['beyond_failure']=probes
+    if session.get('adaptive_version',1)>=4:
+        tested={c for c,v in stats.items() if v['n']} | {middle}
+        footprint=set(session.get('refinement_footprint',tested))
+        inside=coverage_interior(footprint,columns,rows)
+        adjacent=set().union(*(neighbors(c) for c in tested))
+        def gap_target(c):
+            target=min(policy['gap_target'],session['repeats'])
+            if efficient and stats[c]['n'] and stats[c]['accuracy']==1:
+                target=min(target,2 if c not in supported or session.get('sampling_preference')=='repeats' else 1)
+            if efficient and c in settled and stats[c]['accuracy']<1:target=stats[c]['n']
+            return target
+        gaps={c for c in inside & adjacent if c != middle and stats[c]['n']<gap_target(c)}
+        groups['gap_fill']=gaps
+        slot=len(records)%20
+        if session.get('adaptive_version',1)>=8:
+            slots=list(range(20))
+            random.Random(f'{session["seed"]}:tasks:{len(records)//20}').shuffle(slots)
+            slot=slots[slot]
+        out,fill,edge,_=policy['weights']
+        wanted='outward' if slot<out else 'gap_fill' if slot<out+fill else 'edge_repeat' if slot<out+fill+edge else 'interior_check'
+        missing=sum(stats[c]['n']==0 for c in inside if c!=middle)
+        if rapid:
+            # Discover the extent first; retain regular gap measurements. Once
+            # accuracy falls, the normal gap/edge policy automatically takes over.
+            wanted='discovery' if slot<14 else 'gap_fill' if slot<18 else 'edge_repeat'
+        if not rapid and wanted=='outward' and gaps and missing>max(8,len(tested)*policy['gap_tolerance']):
+            wanted='gap_fill'
+        order=(wanted,'gap_fill','outward','edge_repeat','interior_check')
+        if efficient:
+            # An empty edge-repeat slot should explore rather than top up easy cells.
+            order=(wanted,'outward','gap_fill','edge_repeat','interior_check')
+        if session.get('sampling_mode')=='fill_gaps':
+            order=('gap_fill',)
+        elif session.get('adaptive_version',1)>=8 and slot in (18,19) and probes:
+            order=('beyond_failure',)+tuple(order)
+        elif probes and not any(groups[name] for name in order):
+            order=('beyond_failure',)+tuple(order)
+    else:
+        slot=len(records)%10
+        wanted='outward' if slot<6 else 'edge_repeat' if slot<9 else 'interior_check'
+        order=(wanted,'outward','edge_repeat','interior_check')
+    if session.get('adaptive_version',1)>=8 and session.get('sampling_mode')!='fill_gaps':
+        def quadrant(c):
+            r,c=divmod(c,columns)
+            return 2*(r>=rows//2)+(c>=columns//2)
+        active_names=list(dict.fromkeys(order))
+        # Reserved exploration slots may cross a failed patch. Spatial cooldown
+        # still applies, but successful areas cannot consume these slots instead.
+        if order[0]=='beyond_failure' and groups['beyond_failure']:
+            active_names=['beyond_failure']
+        available=set().union(*(groups[name] for name in active_names))
+        represented={quadrant(c) for c in available}
+        # Do not force exploration across known failures. Revisit actual measured
+        # positions in otherwise absent regions, with the normal repeat ceiling.
+        checks={c for c,v in stats.items() if c!=middle and 0<v['n']<session['repeats']
+                and quadrant(c) not in represented} if active_names!=['beyond_failure'] else set()
+        groups['regional_check']=checks
+        order=tuple(active_names)+('regional_check',)
+        available|=checks
+        recent_cells=[r['cell'] for r in records[-24:]]
+        if available and recent_cells:
+            # Avoid consecutive identical or neighboring targets when possible.
+            def far_from_recent(c):
+                r,col=divmod(c,columns)
+                return all(max(abs(r-p//columns),abs(col-p%columns))>2 for p in recent_cells[-2:])
+            spaced={c for c in available if far_from_recent(c)}
+            if spaced:available=spaced
+            else:
+                different=available-{recent_cells[-1]}
+                if different:available=different
+            if len(recent_cells)>=2 and quadrant(recent_cells[-1])==quadrant(recent_cells[-2]):
+                other={c for c in available if quadrant(c)!=quadrant(recent_cells[-1])}
+                if other:available=other
+        regions=sorted({quadrant(c) for c in available})
+        if regions:
+            counts={q:sum(quadrant(c)==q for c in recent_cells) for q in regions}
+            region=rng.choices(regions,weights=[1/(1+counts[q])**2 for q in regions],k=1)[0]
+            for name in order:groups[name]=groups[name] & {c for c in available if quadrant(c)==region}
+    category=next((name for name in order if groups[name]),None)
+    if category is None:
+        return None
+    candidates=groups[category]
+    if category in ('outward','discovery'):
+        counts=[0]*8
+        for record in records:
+            if record.get('sampling') in ('outward','discovery'):
+                counts[sector(record['cell'])]+=1
+        # Give every viable direction opportunities; then favor the outermost site.
+        def priority(c):
+            return counts[sector(c)],-distance(c),-stats[c]['n']
+    elif category=='gap_fill':
+        def priority(c):
+            return stats[c]['n'],-len(neighbors(c)&tested),distance(c)
+    elif category=='edge_repeat':
+        def priority(c):
+            return abs(stats[c]['accuracy']-.5),stats[c]['n'],-distance(c)
+    elif category=='beyond_failure':
+        def priority(c):
+            # Confirm isolated successes so they can open their own neighbors.
+            return -stats[c]['successes'],
+    elif category=='regional_check':
+        def priority(c):
+            return stats[c]['n'],abs(stats[c]['accuracy']-.5),-distance(c)
+    else:
+        def priority(c):
+            return (stats[c]['n'],-distance(c)) if efficient else (distance(c),stats[c]['n'])
+    best=min(priority(c) for c in candidates)
+    chosen=rng.choice(sorted(c for c in candidates if priority(c)==best))
+    return chosen,category
+
+
+def coverage_interior(footprint, columns, rows):
+    """Sampling candidates between observed points, not estimated results.
+
+    Row/column spans preserve concavities better than filling the entire bounding
+    rectangle. Callers additionally require adjacency to an actually tested site.
+    """
+    row_spans={}
+    col_spans={}
+    for cell in footprint:
+        r,c=divmod(cell,columns)
+        if not 0<=r<rows:
+            continue
+        low,high=row_spans.get(r,(c,c));row_spans[r]=(min(low,c),max(high,c))
+        low,high=col_spans.get(c,(r,r));col_spans[c]=(min(low,r),max(high,r))
+    inside=set(footprint)
+    for r,(low,high) in row_spans.items():
+        inside.update(r*columns+c for c in range(low,high+1))
+    for c,(low,high) in col_spans.items():
+        inside.update(r*columns+c for r in range(low,high+1))
+    return inside
 
 
 def save_session(path, session):
@@ -201,7 +505,8 @@ def cell_stats(session):
     for cell in range(columns * row_count):
         rows = grouped.get(cell, [])
         correct = [r for r in rows if r["correct"]]
-        cells[cell] = dict(n=len(rows), successes=len(correct), accuracy=len(correct) / len(rows) if rows else None,
+        cells[cell] = dict(n=len(rows), timing_flagged=sum(r.get('timing_reliable') is False for r in rows),
+                           successes=len(correct), accuracy=len(correct) / len(rows) if rows else None,
                            response_ms=statistics.median(r["response_ms"] for r in correct)
                            if correct else None)
     return cells
@@ -213,7 +518,8 @@ def write_heatmap(path, session):
     middle = rows//2 * columns + columns//2
     map_width = 550
     map_height = map_width * session["height"] / session["width"]
-    adaptive = session.get("sampling") == "adaptive"
+    wall=session.get('sampling')=='wall_break'
+    adaptive = session.get("sampling") in ('adaptive','wall_break')
     scale = map_width / session["width"]
     step_x = session["spacing"] * scale if adaptive else map_width / columns
     step_y = session["spacing"] * scale if adaptive else map_height / rows
@@ -227,15 +533,26 @@ def write_heatmap(path, session):
     status = "Complete" if complete else "Partial"
     if adaptive and complete:
         status = "Sampling finished (partial screen coverage)"
+    if wall:
+        from wall_break import board_state
+        cleared,_,_=board_state(session)
+        status='Board cleared' if len(cleared)==columns*rows else 'Budget finished' if complete else 'Partial game'
     if session.get("status") == "no_peripheral_success":
         status = "Partial - no nearby successes"
     title = html.escape(str(session["player"]))
+    if wall:title+=' — Wall Break (visible-board game)'
     exposure = session.get("exposure_ms")
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="{canvas_height}" viewBox="0 0 1800 {canvas_height}">',
              f'<rect width="1800" height="{canvas_height}" fill="#101827"/>',
              '<g font-family="Arial,sans-serif" fill="#edf2fa">',
              f'<text x="28" y="36" font-size="24">{title} — {status} results</text>',
-             f'<text x="28" y="65" font-size="15">{n} / {trial_budget(session)} question budget · exposure {exposure or "not selected"} ms</text>']
+             f'<text x="28" y="65" font-size="15">{n} / {trial_budget(session)} question budget · requested exposure {exposure or "not selected"} ms</text>']
+    flagged=sum(r.get('timing_reliable') is False for r in measured_trials(session))
+    unknown=sum('timing_reliable' not in r for r in measured_trials(session))
+    timing=session.get('display_settings',{})
+    planned=session.get('exposure_plan',{}).get('planned_exposure_ms')
+    planned_label=f'{planned:.2f} ms' if planned is not None else 'not recorded'
+    parts.append(f'<text x="28" y="85" font-size="13" fill="#ffc18a">Timing: {flagged} flagged answers included; {unknown} unchecked. Refresh: {timing.get("refresh_hz") or "unknown"} Hz. Planned: {planned_label}. Software timestamps only.</text>')
     for panel, label in enumerate(("Accuracy", "Median correct response", "Coverage")):
         left = 28 + panel * 590
         parts.append(f'<text x="{left}" y="105" font-size="20">{label}</text>')
@@ -255,12 +572,14 @@ def write_heatmap(path, session):
                     strength = min(stat["response_ms"] / 3000, 1)
                     fill = f'rgb({int(35+130*strength)},80,{int(175-65*strength)})'
                 elif panel == 2:
-                    value = f'{stat["n"]}/{session["repeats"]}'
-                    strength = min(stat["n"] / session["repeats"], 1)
+                    target = (sum(t['cell']==cell and t['kind']=='peripheral' for t in session['schedule'])
+                              if session.get('sampling')=='whole_screen' else session['repeats'])
+                    value = f'{stat["n"]}/{target}'
+                    strength = min(stat["n"] / max(1,target), 1)
                     fill = f'rgb(30,{int(65+100*strength)},{int(85+105*strength)})'
             gap = 1 if adaptive else 3
             accuracy_label = f'{stat["accuracy"]:.0%}' if stat["n"] else "untested"
-            parts.append(f'<g><title>Row {row+1}, column {col+1}: {accuracy_label}; n={stat["n"]}; median correct response {stat["response_ms"]} ms</title>')
+            parts.append(f'<g><title>Row {row+1}, column {col+1}: {accuracy_label}; n={stat["n"]}; timing flagged={stat["timing_flagged"]}; median correct response {stat["response_ms"]} ms</title>')
             parts.append(f'<rect x="{x}" y="{y}" width="{max(.1,step_x-gap)}" height="{max(.1,step_y-gap)}" rx="1" fill="{fill}"/>')
             if not adaptive:
                 parts.append(f'<text x="{x+(step_x-3)/2}" y="{y+step_y*.45}" text-anchor="middle" font-size="{min(14,min(step_x,step_y)*.3)}">{value}</text>')
@@ -299,7 +618,33 @@ def write_heatmap(path, session):
                 if stat["n"] and cell != middle:
                     parts.append(f'<text x="{x+(zoom_step-2)/2}" y="{y+zoom_step*.78}" text-anchor="middle" font-size="{min(10,zoom_step*.24)}">n={stat["n"]}</text>')
         parts.append(f'<text x="530" y="{bottom+160}" font-size="15">Locations are {session["spacing"]} pixels apart. Gray means untested, not failed.</text>')
-        if session.get("adaptive_version", 1) >= 2:
+        if wall:
+            from wall_break import board_state
+            cleared,_,attempts=board_state(session)
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Wall Break: {len(cleared)-1}/{columns*rows-1} squares cleared in {attempts} peripheral attempts.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Visible-board game results; not directly comparable to hidden-grid tests. No probes beyond uncleared walls.</text>')
+        elif session.get("adaptive_version", 1) >= 8:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Recent-region balancing and local spacing reduce predictable clusters; task order is randomized.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Regional rechecks preserve uncertainty outside the active frontier. Gaze is not verified.</text>')
+        elif session.get("adaptive_version", 1) >= 7:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Sustained high accuracy favors discovery with bounded two-grid-step probes from successful locations.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Discovery maps are coarse: gaps remain unknown. Lower accuracy restores gap and edge refinement.</text>')
+        elif session.get("adaptive_version", 1) >= 6:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Successful local neighborhoods open outward sooner; settled inner locations stop receiving routine repeats.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Untested gaps are still measured; uncertain locations are revisited. Exposure and spacing stay fixed.</text>')
+        elif session.get("adaptive_version", 1) >= 5:
+            from sampling_modes import expansion_policy
+            pace=session.get('expansion_pace','balanced');preference=session.get('sampling_preference','balanced')
+            target=expansion_policy(pace,preference)['gap_target']
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Expansion pace: {pace}; sampling preference: {preference}. No interpolation of missing results.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Expansion slows when holes accumulate. Fixed exposure; gap target: {target} answers per location.</text>')
+        elif session.get("adaptive_version", 1) >= 4:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Gap filling measures missing locations between paths; gray still means unknown, never interpolated.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Expansion slows when holes accumulate. Exposure stays fixed; each filled location targets three answers.</text>')
+        elif session.get("adaptive_version", 1) >= 3:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Outward exploration: 60%; uncertain-edge repeats: 30%; interior checks: 10%, when available.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Two successes and at least 75% accuracy open neighbors. No distant probes; exposure stays fixed.</text>')
+        elif session.get("adaptive_version", 1) >= 2:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Three successes and at least 75% accuracy open neighboring locations. No distant probes.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Untested areas beyond the frontier remain unknown. Counts vary; small samples remain uncertain.</text>')
         else:

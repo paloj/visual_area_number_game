@@ -51,6 +51,8 @@ class DisplayTests(unittest.TestCase):
         self.assertLess(row['response_ms'], 200)
         self.assertGreaterEqual(row['actual_exposure_ms'], 200)
         self.assertEqual((row['x'], row['y']), (80, 80))
+        self.assertFalse(row['timing_reliable'])
+        self.assertIn('refresh_sync_unverified',row['timing_flags'])
 
     def test_unknown_key_times_out(self):
         row = self.run_trial([self.display.pg.K_j])
@@ -78,6 +80,30 @@ class DisplayTests(unittest.TestCase):
             self.display.pg.KEYDOWN, key=self.display.pg.K_ESCAPE))
         with self.assertRaises(QuitGame):
             self.display.release_keys()
+
+    def test_escape_during_calibration_returns_to_menu_including_pause(self):
+        from game_core import ReturnToMenu,QuitGame
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg;d.calibration_active=True
+        pg.event.clear();pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        with self.assertRaises(ReturnToMenu):d.release_keys()
+        menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
+        menu.draw();menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        self.assertEqual(menu.action,'menu')
+        d.calibration_active=False
+        pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        with self.assertRaises(QuitGame) as caught:d.events()
+        self.assertNotIsInstance(caught.exception,ReturnToMenu)
+
+    def test_escape_on_intro_returns_to_menu_without_calibration(self):
+        from game_core import ReturnToMenu
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg;d.intro_active=True
+        pg.event.clear();pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        with self.assertRaises(ReturnToMenu):d.events()
+        menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
+        menu.draw();menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        self.assertEqual(menu.action,'menu')
 
     def test_pause_keys_and_focus_loss(self):
         from game_core import PauseGame
@@ -117,6 +143,17 @@ class DisplayTests(unittest.TestCase):
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['resume'].center))
             self.assertEqual(menu.action,'resume')
 
+    def test_pause_menu_return_button_and_shortcut(self):
+        from pause_menu import PauseMenu
+        pg=self.display.pg
+        for shortcut in (False,True):
+            menu=PauseMenu(self.display,dict(trials=[],schedule=[],trial_budget=480),'unused.json')
+            menu.draw()
+            event=(pg.event.Event(pg.KEYDOWN,key=pg.K_m) if shortcut else
+                   pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['menu'].center))
+            menu.handle(event)
+            self.assertEqual(menu.action,'menu')
+
     def test_menu_mouse_toggle_and_keyboard_entry(self):
         from start_menu import StartMenu
         pg = self.display.pg
@@ -145,6 +182,93 @@ class DisplayTests(unittest.TestCase):
         self.assertIn('even',menu.error)
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
         self.assertTrue(menu.cancelled)
+
+    def test_advanced_hex_edit_apply_and_cancel(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS
+        pg=self.display.pg
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.boxes['text_hex'].center))
+        for digit in 'aabbcc':menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_a,unicode=digit))
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertEqual(menu.result['text_hex'],'#AABBCC')
+        self.assertEqual(DEFAULTS['text_hex'],'#F5F5F5')
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        self.assertTrue(menu.back);self.assertIsNone(menu.result)
+
+    def test_custom_stimulus_colors_and_font(self):
+        from advanced_settings import DEFAULTS
+        d=self.display
+        original_height=d.font.get_height()
+        d.configure(dict(DEFAULTS,background_hex='#112233',fixation_hex='#FF00AA',font_size=48))
+        d.clear();d.fixation()
+        self.assertEqual(tuple(d.screen.get_at((0,0)))[:3],(17,34,51))
+        self.assertEqual(tuple(d.screen.get_at((d.width//2,d.height//2)))[:3],(255,0,170))
+        self.assertGreater(d.font.get_height(),original_height)
+
+    def test_wall_board_clears_square_and_menu_selects_mode(self):
+        from start_menu import StartMenu
+        from wall_break import board_layout,next_pair
+        from test_wall_break import answer
+        pg=self.display.pg;d=self.display
+        args=SimpleNamespace(name='player',exposure_ms=250,questions=40,spacing=32,skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(d,args);menu.draw()
+        for _ in range(3):menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls['mode'].center))
+        self.assertEqual(menu.mode,'wall_break');menu.submit()
+        self.assertEqual(menu.result['sampling'],'wall_break')
+        s=dict(seed=42,grid=9,width=d.width,height=d.height,trials=[],schedule=[],question_pool='answer_balanced_z_v2',
+               **board_layout(d.width,d.height,60,32,32))
+        d.wall_session=s;pair=next_pair(s);point=(pair[1]['x'],pair[1]['y'])
+        d.trial_background('measurement')
+        before=d.screen.get_at(point)
+        answer(s,pair,True);d.trial_background('measurement')
+        self.assertNotEqual(d.screen.get_at(point),before)
+        self.assertEqual(d.screen.get_at(point),d.screen.get_at((0,0)))
+
+    def test_synced_trial_holds_exact_number_of_frames(self):
+        pg=self.display.pg
+        # Deterministic virtual refresh clock, exercising the real trial loop.
+        now=[0.0];flips=[]
+        def flip():
+            now[0]+=.01
+            flips.append(now[0])
+        class Clock:
+            def tick(self,hz):now[0]+=1/hz
+        self.display.clock=Clock()
+        self.display.timing=dict(sync_verified=True,frame_ms=10)
+        target=dict(kind='peripheral',cell=0,x=80,y=80,a=2,b=3)
+        with patch('visual_game.time.perf_counter',side_effect=lambda:now[0]), \
+             patch.object(pg.display,'flip',flip),patch.object(self.display,'release_keys'), \
+             patch.object(self.display,'events',return_value=[]):
+            result=self.display.trial(target,20,50,'measurement',1)
+        self.assertEqual(result['exposure_frames'],2)
+        self.assertEqual(len(result['present_intervals_ms']),2)
+        self.assertAlmostEqual(result['software_exposure_ms'],20)
+        self.assertTrue(result['timing_reliable'])
+        self.assertEqual(result['outcome'],'timeout')
+
+    def test_menu_mode_preference_and_pace(self):
+        from start_menu import StartMenu
+        pg=self.display.pg
+        args=SimpleNamespace(name='player',exposure_ms=350,questions=400,spacing=32,
+                             skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(self.display,args);menu.draw()
+        def click(key):
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls[key].center))
+        click('pace');self.assertEqual(menu.pace,'fast')
+        click('mode');self.assertEqual(menu.mode,'whole_screen')
+        click('pace');self.assertEqual(menu.pace,'fast')
+        click('preference');self.assertEqual(menu.preference,'repeats')
+        menu.draw();menu.submit()
+        self.assertEqual(menu.result['sampling'],'whole_screen')
+        self.assertEqual(menu.result['sampling_preference'],'repeats')
+        self.assertEqual(menu.result['exposure_ms'],350)
+        menu.result=None;menu.values['questions']='2';menu.submit()
+        self.assertIsNone(menu.result);self.assertIn('16',menu.error)
+        click('mode');self.assertEqual(menu.mode,'refine')
+        menu.values['questions']='400'
+        with patch.object(menu,'open_history') as history:
+            menu.submit();history.assert_called_once_with(400)
 
     def test_menu_name_q_is_text_and_practice_keeps_calibration(self):
         from start_menu import StartMenu

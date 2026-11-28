@@ -1,5 +1,6 @@
 """Run the revised visual-area game. The original numberadding.py is preserved."""
 import argparse
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import random
@@ -9,7 +10,10 @@ import time
 from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
                        trial_budget, choose_exposure, load_session,
                        make_schedule, measured_trials, question, save_session,
-                       write_heatmap, export_heatmaps, question_text, QuitGame, PauseGame)
+                       write_heatmap, export_heatmaps, question_text, session_question, QuitGame, PauseGame, ReturnToMenu)
+from sampling_modes import whole_screen_plan, whole_screen_schedule
+from advanced_settings import DEFAULTS, validate as validate_advanced, rgb
+from timing import display_metadata, assess_refresh, exposure_plan, trial_quality
 
 PRACTICE_DURATIONS = [1000, 750, 500, 350, 250, 150]
 PRACTICE_COUNT = 10
@@ -18,19 +22,34 @@ PRACTICE_COUNT = 10
 class Display:
     def __init__(self, windowed=False, size=None):
         import pygame
+        if os.name=='nt':os.environ.setdefault('SDL_RENDER_DRIVER','direct3d11')
         self.pg = pygame
         pygame.init()
         pygame.key.set_repeat()
-        if windowed:
-            self.screen = pygame.display.set_mode(size or (1280, 900))
-        else:
-            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        self.windowed=windowed
+        resolution=(size or (1280,900)) if windowed else pygame.display.get_desktop_sizes()[0]
+        flags=0 if windowed else pygame.FULLSCREEN
+        self.vsync_requested=pygame.display.get_driver()!='dummy'
+        self.backend_error=None
+        try:
+            self.screen=pygame.display.set_mode(resolution,flags | (pygame.SCALED if self.vsync_requested else 0),vsync=1 if self.vsync_requested else 0)
+        except pygame.error as error:
+            self.backend_error=str(error);self.vsync_requested=False
+            self.screen=pygame.display.set_mode(resolution,flags)
         self.width, self.height = self.screen.get_size()
         pygame.display.set_caption("Visual area number game")
         self.font = pygame.font.Font(None, 32)
         self.ui_font = pygame.font.Font(None, 26)
         self.clock = pygame.time.Clock()
         self.on_pause = None
+        self.advanced=DEFAULTS.copy()
+        self.timing=dict(sync_verified=False,frame_ms=None,timing_status='not_checked')
+        self.timing_history_index=0
+        self.wall_session=None
+        self.wall_cache=None
+        self.calibration_active=False
+        self.intro_active=False
+
         self.digit_keys = {getattr(pygame, f'K_{n}'): n for n in range(10)}
         self.digit_keys.update({getattr(pygame, f'K_KP{n}'): n for n in range(10)})
         pygame.mouse.set_visible(False)
@@ -39,6 +58,8 @@ class Display:
         pg = self.pg
         events = pg.event.get()
         for event in events:
+            if event.type==pg.KEYDOWN and event.key==pg.K_ESCAPE and (self.calibration_active or self.intro_active):
+                raise ReturnToMenu
             if event.type == pg.QUIT or (event.type == pg.KEYDOWN and
                                          event.key in (pg.K_ESCAPE, pg.K_q)):
                 raise QuitGame
@@ -47,16 +68,81 @@ class Display:
             # Pause and retry instead of including time spent outside the game.
             if event.type == pg.WINDOWFOCUSLOST:
                 raise PauseGame
+            if event.type == getattr(pg,'WINDOWDISPLAYCHANGED',-1):
+                raise PauseGame
         return events
 
     def clear(self):
-        self.screen.fill((12, 18, 28))
+        self.screen.fill(rgb(self.advanced['background_hex']))
+
+    def trial_background(self,phase):
+        self.clear()
+        if self.wall_session is not None and phase=='measurement':
+            from wall_break import draw_board
+            key=len(self.wall_session['trials'])
+            if self.wall_cache is None or self.wall_cache[0]!=key:
+                draw_board(self,self.wall_session)
+                self.wall_cache=(key,self.screen.copy())
+            self.screen.blit(self.wall_cache[1],(0,0))
+
+    def wall_feedback(self,row):
+        undo=row.get('wall_undo_cell')
+        if row['kind']!='peripheral' and undo is None:return
+        x,y=row['x'],row['y']
+        if undo is not None:
+            columns,rows=layout(self.wall_session);r,c=divmod(undo,columns)
+            x=round(self.width/2+(c-columns//2)*self.wall_session['spacing'])
+            y=round(self.height/2+(r-rows//2)*self.wall_session['spacing'])
+        start=time.perf_counter()
+        try:
+            while time.perf_counter()-start<.18:
+                self.events()
+                progress=min(1,(time.perf_counter()-start)/.18)
+                self.trial_background('measurement');self.fixation()
+                size=self.wall_session['spacing']-4
+                if row['correct']:
+                    for dx,dy in ((-1,-1),(-1,1),(1,-1),(1,1)):
+                        fragment=max(1,round(size/2*(1-progress)))
+                        box=self.pg.Rect(0,0,fragment,fragment)
+                        box.center=(x+dx*size*(.25+progress*.35),y+dy*size*(.25+progress*.35))
+                        self.pg.draw.rect(self.screen,(65,180,147),box,border_radius=2)
+                else:
+                    box=self.pg.Rect(0,0,size,size);box.center=(x,y)
+                    self.pg.draw.rect(self.screen,(255,185,80) if undo is not None else (202,105,90),box,2,border_radius=3)
+                self.pg.display.flip();self.clock.tick(120)
+        except PauseGame as pause:
+            if self.on_pause is not None:self.on_pause(pause.open_report)
+            else:raise
 
     def fixation(self):
         pg = self.pg
         x, y = self.width // 2, self.height // 2
-        pg.draw.line(self.screen, (120, 130, 145), (x-5, y), (x+5, y), 1)
-        pg.draw.line(self.screen, (120, 130, 145), (x, y-5), (x, y+5), 1)
+        color=rgb(self.advanced['fixation_hex'])
+        pg.draw.line(self.screen, color, (x-5, y), (x+5, y), 1)
+        pg.draw.line(self.screen, color, (x, y-5), (x, y+5), 1)
+
+    def configure(self, settings):
+        self.advanced=validate_advanced(settings)
+        self.font=self.pg.font.Font(None,self.advanced['font_size'])
+
+    def check_timing(self):
+        metadata=display_metadata(self.pg)
+        stamps=[]
+        self.clear();self.fixation()
+        for _ in range(70):
+            for event in self.pg.event.get():
+                if event.type==self.pg.KEYDOWN and event.key==self.pg.K_ESCAPE and (self.calibration_active or self.intro_active):
+                    raise ReturnToMenu
+                if event.type==self.pg.QUIT or (event.type==self.pg.KEYDOWN and event.key in (self.pg.K_q,self.pg.K_ESCAPE)):
+                    raise QuitGame
+            self.pg.display.flip();stamps.append(time.perf_counter())
+        intervals=[(b-a)*1000 for a,b in zip(stamps[9:],stamps[10:])]
+        self.timing={**metadata,**assess_refresh(intervals,metadata['refresh_hz'],
+                     self.vsync_requested,metadata['renderer_vsync']),
+                     'vsync_requested':self.vsync_requested,'fullscreen':not self.windowed,
+                     'logical_resolution':[self.width,self.height],
+                     'backend_error':self.backend_error,'checked_at':datetime.now(timezone.utc).isoformat()}
+        return self.timing
 
     def release_keys(self):
         # Drain pending presses and require release before another screen/trial.
@@ -101,33 +187,38 @@ class Display:
 
     def _trial(self, target, exposure_ms, timeout_ms, phase, number):
         pg = self.pg
+        plan=exposure_plan(exposure_ms,self.timing)
+        frames=plan['exposure_frames']
+        shown_question = question_text(target)
+        text = self.font.render(shown_question, True, rgb(self.advanced['text_hex']))
+        # Prepare both surfaces before timing starts. No font rendering during exposure.
+        self.trial_background(phase);self.fixation();blank=self.screen.copy()
+        self.trial_background(phase)
+        if target['kind']=='peripheral':self.fixation()
+        self.screen.blit(text,text.get_rect(center=(target['x'],target['y'])))
+        stimulus=self.screen.copy()
         self.release_keys()
-        self.clear()
-        self.fixation()
+        self.screen.blit(blank,(0,0))
         pg.display.flip()
         end = time.perf_counter() + .5
         while time.perf_counter() < end:
             self.events()  # Responses before onset are ignored.
             self.clock.tick(240)
         self.release_keys()
-        shown_question = question_text(target)
-        text = self.font.render(shown_question, True, (245, 245, 245))
-        self.clear()
-        if target["kind"] == "peripheral":
-            self.fixation()
-        self.screen.blit(text, text.get_rect(center=(target["x"], target["y"])))
+        pre_onset=None
+        if frames:
+            for _ in range(2):
+                self.screen.blit(blank,(0,0));pg.display.flip()
+            pre_onset=time.perf_counter()
+        self.screen.blit(stimulus,(0,0))
         pg.display.flip()
         onset = time.perf_counter()
         response, outcome, rt = None, None, None
         actual = None
+        intervals=[];previous=onset;presented=0
         while True:
             now = time.perf_counter()
             elapsed = (now-onset)*1000
-            if actual is None and elapsed >= exposure_ms:
-                self.clear()
-                self.fixation()
-                pg.display.flip()
-                actual = (time.perf_counter()-onset)*1000
             for event in self.events():
                 if event.type != pg.KEYDOWN or outcome is not None:
                     continue
@@ -143,11 +234,27 @@ class Display:
                 rt = (time.perf_counter()-onset)*1000
             if outcome is None and elapsed >= timeout_ms:
                 outcome, rt = "timeout", timeout_ms
+            if actual is None:
+                if frames:
+                    presented+=1
+                    self.screen.blit(blank if presented==frames else stimulus,(0,0))
+                    pg.display.flip()
+                    now=time.perf_counter();intervals.append((now-previous)*1000);previous=now
+                    if presented==frames:actual=(now-onset)*1000
+                elif elapsed>=plan['planned_exposure_ms']:
+                    self.screen.blit(blank,(0,0));pg.display.flip()
+                    actual=(time.perf_counter()-onset)*1000
             # Keep exposure fixed even if the player answers early.
             if actual is not None and outcome is not None:
                 break
-            self.clock.tick(240)
+            if not frames or actual is not None:self.clock.tick(1000)
+        quality=trial_quality(self.timing,intervals,frames,actual,plan['planned_exposure_ms'],
+                              (onset-pre_onset)*1000 if pre_onset else None)
         return dict(trial=number, phase=phase, **target, exposure_ms=exposure_ms,
+                    **plan,**quality,display_check_index=self.timing_history_index,
+                    timing_mode='frame_counted' if frames else 'software_timer',
+                    present_intervals_ms=[round(v,4) for v in intervals],
+                    input_poll_bound_ms=self.timing.get('frame_ms') if frames else None,
                     question_text=shown_question,
                     actual_exposure_ms=round(actual, 3), response=response,
                     outcome=outcome, correct=outcome == "answer" and
@@ -159,6 +266,9 @@ class Display:
 
 
 def practice(display, session, path):
+    if session.get('calibration_version',1)>=2:
+        from calibration import calibrate
+        return calibrate(display,session,path)
     blocks = []
     rng = random.Random()
     for duration in PRACTICE_DURATIONS:
@@ -167,10 +277,11 @@ def practice(display, session, path):
         if len(rows) < PRACTICE_COUNT:
             display.message([f"Central practice: {duration} ms exposure",
                              "Keep looking at the center. Answer with 0-9. Z means zero.",
-                             "Space during a question = couldn't tell. Q or Esc = save and exit.",
+                             "Space = couldn't tell. Esc = save and return to menu. Q = save and exit.",
                              "Press Space to begin."])
         while len(rows) < PRACTICE_COUNT:
-            a, b = question(rng, allow_zero=session.get("question_pool", "legacy") != "nonzero")
+            practice_index=sum(t['phase']=='practice' for t in session['trials'])
+            a, b = session_question(session,rng,practice_index,'practice')
             columns, rows_count = layout(session)
             target = dict(kind="center", cell=rows_count//2*columns+columns//2,
                           x=display.width//2, y=display.height//2, a=a, b=b,
@@ -197,14 +308,94 @@ def practice(display, session, path):
     return True
 
 
+def record_display_check(display,session,path):
+    if not hasattr(display,'check_timing'):return  # Lightweight integration-test displays.
+    check=display.check_timing()
+    original=session.get('display_settings')
+    if original:
+        previous=original.get('refresh_hz');current=check.get('refresh_hz')
+        changed=(original.get('sync_verified')!=check.get('sync_verified') or
+                 (previous and current and abs(previous-current)/previous>.01) or
+                 original.get('monitor_name')!=check.get('monitor_name') or
+                 original.get('window_size')!=check.get('window_size'))
+        if changed:
+            raise ValueError('Display timing or monitor changed. Restore the original display setup to continue this run.')
+    else:session['display_settings']=check.copy()
+    session.setdefault('display_checks',[]).append(check.copy())
+    display.timing_history_index=len(session['display_checks'])-1
+    save_session(path,session)
+
+
 def run(args):
-    session = load_session(args.resume) if args.resume else None
+    while True:
+        action=_run_once(args)
+        if action=='selected_run':continue
+        if action!='main_menu':return
+        args.resume=None;args.extend=0;args.fill_gaps=None;args.fill_gaps_latest=False
+        args.report=None;args.no_menu=False
+
+
+def _run_once(args):
+    refinement=getattr(args,'fill_gaps',None)
+    if getattr(args,'fill_gaps_latest',False):
+        candidates=[]
+        for candidate in Path(args.output).glob('*.json'):
+            try:
+                data=load_session(candidate)
+                if data.get('sampling')=='adaptive' and measured_trials(data):
+                    candidates.append(candidate)
+            except (ValueError,KeyError,OSError):
+                continue
+        if not candidates:
+            raise ValueError('No adaptive session with measured answers was found')
+        refinement=max(candidates,key=lambda p:p.stat().st_mtime)
+    session = load_session(refinement or args.resume) if refinement or args.resume else None
+    if session:
+        from calibration import recover_timing_interruption
+        recover_timing_interruption(session)
+        if session.get('sampling')=='wall_break' and session.get('wall_break_version',1)<2:
+            session['wall_break_version']=2
+            session['wall_undo_after_answers']=len(measured_trials(session))
+        if session.get('adaptive_version') in (5,6,7) and session.get('sampling')=='adaptive' and session.get('sampling_mode')!='fill_gaps':
+            session.setdefault('sampler_changes',[]).append(dict(from_version=session['adaptive_version'],to_version=8,
+                after_measured_answers=len(measured_trials(session)),reason='Reduce predictable regional and local clustering'))
+            session['adaptive_version']=8
     display = None
+    return_to_menu=False
     path = Path(args.resume) if args.resume else None
+    if args.resume and getattr(args,'extend',0):
+        if session.get('sampling') not in ('adaptive','whole_screen','wall_break') or not measured_trials(session):
+            raise ValueError('Extension requires an adaptive, whole-screen, or Wall Break run with measured answers')
+        session['extended_from']=str(Path(args.resume).resolve())
+        session['extension_start_trial']=len(session['trials'])
+        session['trial_budget']=max(trial_budget(session),len(measured_trials(session)))+args.extend
+        if session.get('sampling')=='whole_screen':
+            session['schedule'].extend(whole_screen_schedule(session['width'],session['height'],
+                session['screen_plan'],args.extend,session['seed'],len(session['schedule'])//2))
+        session['status']='paused'
+        stem=re.sub(r'[^A-Za-z0-9_-]','_',session.get('player','player'))[:60] or 'player'
+        path=Path(args.output)/(stem+'_extended_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.json')
+    if refinement:
+        if session.get('sampling')!='adaptive' or not measured_trials(session) or not session.get('exposure_ms'):
+            raise ValueError('Gap filling requires an adaptive session with measured answers')
+        session['refined_from']=str(Path(refinement).resolve())
+        session['refinement_started_at']=datetime.now(timezone.utc).isoformat()
+        session['refinement_start_trial']=len(session['trials'])
+        session['refinement_parent_sampler']=session.get('adaptive_version',1)
+        session['refinement_footprint']=sorted({r['cell'] for r in measured_trials(session)})
+        session['trial_budget']=len(measured_trials(session))+args.questions
+        session['adaptive_version']=4
+        session['sampling_mode']='fill_gaps'
+        session['status']='paused'
+        session['schedule']=session['schedule'][:len(measured_trials(session))]
+        stem=re.sub(r'[^A-Za-z0-9_-]','_',session.get('player','player'))[:60] or 'player'
+        path=Path(args.output)/(stem+'_gapfill_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.json')
     try:
         display = Display(args.windowed, (session["width"], session["height"])
                           if session and args.windowed else None)
         if session:
+            if hasattr(display,'configure'):
+                display.configure(session.get('advanced',{**DEFAULTS,'font_size':session.get('font_size',32)}))
             if (display.width, display.height) != (session["width"], session["height"]):
                 raise ValueError("Resume requires the original display resolution")
             if session["status"] == "practice_incomplete":
@@ -217,59 +408,112 @@ def run(args):
                     return
                 for key, value in settings.items():
                     setattr(args, key, value)
+                if settings.get('resume') or settings.get('fill_gaps'):
+                    args.skip_practice=False;args.exposure_ms=None;args.no_menu=True
+                    display.close();display=None
+                    return 'selected_run'
+            advanced=validate_advanced(getattr(args,'advanced',DEFAULTS))
+            if hasattr(display,'configure'):display.configure(advanced)
             seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**32)
             sizes = [display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
                      for a in range(10) for b in range(10-a)]
-            if args.sampling == "adaptive":
+            if args.sampling=='wall_break':
+                from wall_break import board_layout
+                geometry=board_layout(display.width,display.height,max(s[0] for s in sizes),max(s[1] for s in sizes),args.spacing)
+                schedule=[]
+            elif args.sampling == "adaptive":
                 geometry = adaptive_layout(display.width, display.height,
                                            max(s[0] for s in sizes), max(s[1] for s in sizes),
                                            args.spacing)
                 schedule = []
+            elif args.sampling=='whole_screen':
+                plan=whole_screen_plan(display.width,display.height,max(s[0] for s in sizes),
+                                       max(s[1] for s in sizes),args.questions,
+                                       getattr(args,'sampling_preference','balanced'))
+                geometry=dict(columns=plan['columns'],rows=plan['rows'],screen_plan=plan)
+                schedule=whole_screen_schedule(display.width,display.height,plan,args.questions,seed)
             else:
                 geometry = {}
                 schedule = make_schedule(display.width, display.height,
                                          max(s[0] for s in sizes), max(s[1] for s in sizes),
-                                         args.repeats, seed, args.grid, allow_zero=True, zero_symbol='Z')
+                                         args.repeats, seed, args.grid, allow_zero=True, zero_symbol='Z',
+                                         question_pool='answer_balanced_z_v2')
             session = dict(schema_version=SCHEMA_VERSION, player=args.name,
                            created_at=datetime.now(timezone.utc).isoformat(),
                            width=display.width, height=display.height,
                            grid=args.grid, repeats=args.repeats, seed=seed,
-                           font_size=32, fixation_ms=500, timeout_ms=args.timeout * 1000,
+                           font_size=advanced['font_size'], advanced=advanced,
+                           timing_version=1, fixation_ms=500, timeout_ms=args.timeout * 1000,
                            exposure_ms=(args.exposure_ms or 150) if args.skip_practice else None,
                            practice_skipped=args.skip_practice,
+                           calibration_version=4,
                            status="measurement" if args.skip_practice else "practice", schedule=schedule,
                            sampling=args.sampling, **geometry,
-                           adaptive_version=2, question_pool="zero_z", zero_symbol="Z",
-                           trial_budget=args.questions if args.sampling == "adaptive" else len(schedule),
+                           adaptive_version=8, question_pool="answer_balanced_z_v2", zero_symbol="Z",
+                           sampling_preference=getattr(args,'sampling_preference','balanced'),
+                           expansion_pace=getattr(args,'expansion_pace','balanced'),
+                           trial_budget=args.questions if args.sampling in ("adaptive","whole_screen","wall_break") else len(schedule),
                            trials=[])
+            if args.sampling=='wall_break':session.update(wall_break_version=2,wall_undo_after_answers=0)
             safe_name = re.sub(r'[^A-Za-z0-9_-]', '_', args.name)[:60] or "player"
+            if args.sampling=='wall_break':safe_name+='_wall_break'
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
             save_session(path, session)
         from pause_menu import pause_session
-        display.on_pause = lambda open_report=False: pause_session(display, session, path, open_report)
+        def on_pause(open_report=False):
+            pause_session(display,session,path,open_report)
+            record_display_check(display,session,path)
+        display.on_pause=on_pause
+        display.calibration_active=session.get('exposure_ms') is None
+        display.intro_active=True
+        record_display_check(display,session,path)
+        timing=session.get('display_settings',{})
+        if timing.get('sync_verified'):
+            timing_note=f'Refresh-aligned presentation: {timing["refresh_hz"]} Hz. Physical display delay is unmeasured.'
+        else:
+            timing_note='Refresh sync is unverified. Trials will be flagged; short calibration is disabled.'
+        if session.get('exposure_ms') is not None and hasattr(display,'timing'):
+            plan=exposure_plan(session['exposure_ms'],display.timing)
+            if session['exposure_ms']<150 and not display.timing.get('sync_verified'):
+                raise ValueError('Exposures below 150 ms require stable refresh synchronization. Use a longer exposure or fix display timing.')
+            session['exposure_plan']=plan
+            save_session(path,session)
         if len(measured_trials(session)) == trial_budget(session) or session["status"] == "no_peripheral_success":
             print("Session already ended:", write_heatmap(path, session))
             return
         display.message(["Visual area number game",
+                         timing_note,
                          "Keep your eyes on the center, including for peripheral questions.",
                          "Answer the addition with 0-9. Space = couldn't tell.",
-                         "Z represents zero: Z+4 = 4, Z+Z = 0. Use the normal 0 key.",
-                         "P pauses. H opens your heatmap. Q or Esc saves and exits.",
+                         ("Z means zero (Z+4 = 4). Answers are 1-9; there are no Z+Z questions."
+                          if session.get('question_pool') in ('balanced_z_v1','answer_balanced_z_v2') else
+                          "Z represents zero. Use the normal number keys to answer."),
+                         "P pauses. H opens your heatmap. Esc returns to the menu; Q saves and exits.",
                          "Switching away from the game pauses it automatically.",
                          "Use the same screen, seating distance and posture when resuming.",
                          "Press Space to continue."])
         if session["exposure_ms"] is None and not practice(display, session, path):
             return
+        display.calibration_active=False
+        if hasattr(display,'timing'):
+            session['exposure_plan']=exposure_plan(session['exposure_ms'],display.timing)
         session["status"] = "measurement"
         save_session(path, session)
+        wall=session.get('sampling')=='wall_break'
+        if wall:display.wall_session=session
         adaptive = session.get("sampling") == "adaptive"
-        description = (f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
-                       if adaptive else f'{session["grid"]} x {session["grid"]} grid.')
-        display.message([f'Exposure fixed at {session["exposure_ms"]} ms for this session.',
+        description = ('Wall Break: correct clears a square; a center mistake restores the latest break. Red = more misses.' if wall else
+                       'Filling gaps between existing measurements. Original results are preserved.'
+                       if session.get('sampling_mode')=='fill_gaps' else
+                       f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
+                       if adaptive else (f'Whole screen: {session["screen_plan"]["planned_locations"]} peripheral locations.'
+                                         if session.get('sampling')=='whole_screen' else f'{session["grid"]} x {session["grid"]} grid.'))
+        display.message([f'Requested exposure: {session["exposure_ms"]:.2f} ms. Planned: {session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms.',
                          description,
                          f'Up to {trial_budget(session)} measured questions; save and stop whenever needed.',
                          "Questions alternate center, then peripheral. Breaks every 48 questions.",
-                         "Press Space to begin or resume."])
+                         "Press Space to begin or resume. Esc returns to the main menu."])
+        display.intro_active=False
         start = len(measured_trials(session))
         no_success = False
         for index in range(start, trial_budget(session)):
@@ -282,18 +526,26 @@ def run(args):
                                  "Consider a longer break if keeping focus is difficult." if acc < .8 else "Rest your eyes before continuing.",
                                  "Progress and a partial heatmap are saved.",
                                  "Press Space when ready, or Q to save and exit."])
-            if adaptive and index == len(session["schedule"]):
-                pair = adaptive_pair(session)
+            if (adaptive or wall) and index == len(session["schedule"]):
+                if wall:
+                    from wall_break import next_pair
+                    pair=next_pair(session)
+                else:pair = adaptive_pair(session)
                 if not pair:
-                    no_success = not any(r["correct"] for r in measured_trials(session)
+                    no_success = not wall and not any(r["correct"] for r in measured_trials(session)
                                          if r["kind"] == "peripheral")
                     break
                 session["schedule"].extend(pair)
                 save_session(path, session)  # Preserve the next pair across interruption.
             row = display.trial(session["schedule"][index], session["exposure_ms"],
                                 session["timeout_ms"], "measurement", len(session["trials"])+1)
+            if wall:
+                from wall_break import annotate_result,repair_pending_target
+                annotate_result(session,row)
             session["trials"].append(row)
+            if wall:repair_pending_target(session)
             save_session(path, session)
+            if wall and hasattr(display,'wall_feedback'):display.wall_feedback(row)
         session["status"] = "no_peripheral_success" if no_success else "complete"
         save_session(path, session)
         write_heatmap(path, session)
@@ -305,7 +557,8 @@ def run(args):
         else:
             display.message(["Session complete. Results and heatmap saved.",
                              "Press Space to exit."])
-    except QuitGame:
+    except QuitGame as error:
+        return_to_menu=isinstance(error,ReturnToMenu)
         if session and path:
             if session["status"] not in ("complete", "practice_incomplete", "no_peripheral_success"):
                 session["status"] = "paused"
@@ -318,6 +571,7 @@ def run(args):
             svg, png = export_heatmaps(path, session)
             print("Heatmap:", svg.resolve())
             print("PNG:", png.resolve())
+    if return_to_menu:return 'main_menu'
 
 
 def main():
@@ -325,10 +579,12 @@ def main():
     parser.add_argument("--name", default="player")
     parser.add_argument("--grid", type=int, default=9, help="Uniform mode only: odd grid size, default 9")
     parser.add_argument("--repeats", type=int, default=10, help="Maximum answers per location (minimum 3 in adaptive mode)")
-    parser.add_argument("--sampling", choices=("adaptive", "uniform"), default="adaptive",
-                        help="Start near center and expand (default), or use the original balanced grid")
+    parser.add_argument("--sampling", choices=("adaptive", "whole_screen", "uniform", "wall_break"), default="adaptive",
+                        help="Adaptive expansion (default), budget-aware whole screen, or legacy uniform grid")
     parser.add_argument("--spacing", type=int, default=32, help="Pixels between adaptive sampling locations (default 32)")
-    parser.add_argument("--questions", type=int, default=1600, help="Adaptive mode: even measured-question budget, including center trials")
+    parser.add_argument("--questions", type=int, default=1600, help="Even measured-question budget including center trials (except legacy uniform mode)")
+    parser.add_argument('--sampling-preference',choices=('coverage','balanced','repeats'),default='balanced')
+    parser.add_argument('--expansion-pace',choices=('slow','balanced','fast'),default='balanced')
     parser.add_argument("--timeout", type=float, default=5, help="Response deadline from onset, in seconds (minimum 2)")
     parser.add_argument("--skip-practice", action="store_true",
                         help="Start measurement directly, using 150 ms unless --exposure-ms is supplied")
@@ -339,8 +595,17 @@ def main():
     parser.add_argument("--windowed", action="store_true")
     parser.add_argument("--no-menu", action="store_true", help="Start directly with command-line settings")
     parser.add_argument("--resume", type=Path, help="Resume a new-format JSON session")
+    parser.add_argument("--extend",type=int,default=0,help="Add an even question count to an adaptive or whole-screen run, in a new file")
+    parser.add_argument("--fill-gaps",type=Path,help="Create a continuation that fills gaps in an existing adaptive session")
+    parser.add_argument("--fill-gaps-latest",action="store_true",help="Fill gaps in the latest adaptive session, preserving its exposure")
     parser.add_argument("--report", type=Path, help="Generate an SVG from a new-format JSON session without opening the game")
     args = parser.parse_args()
+    if args.extend and (not args.resume or args.extend<2 or args.extend%2):
+        parser.error('--extend requires --resume and a positive even number of additional questions')
+    if sum(bool(v) for v in (args.resume,args.fill_gaps,args.fill_gaps_latest,args.report))>1:
+        parser.error('Choose only one of resume, fill-gaps, fill-gaps-latest, or report')
+    if (args.fill_gaps or args.fill_gaps_latest) and (args.skip_practice or args.exposure_ms is not None):
+        parser.error('Gap filling preserves the source exposure and does not repeat practice')
     if args.report:
         for report in export_heatmaps(args.report, load_session(args.report)):
             print(report.resolve())

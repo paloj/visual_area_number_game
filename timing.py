@@ -1,0 +1,96 @@
+"""Frame planning and software timing diagnostics; never a photon measurement."""
+import ctypes
+import math
+from pathlib import Path
+import statistics
+
+
+def display_metadata(pg):
+    result = dict(driver=pg.display.get_driver(),pygame_version=pg.version.ver,
+                  sdl_version=list(pg.get_sdl_version()),window_size=list(pg.display.get_window_size()),
+                  desktop_sizes=[list(s) for s in pg.display.get_desktop_sizes()],
+                  refresh_hz=None,monitor_name=None,renderer=None,renderer_vsync=False)
+    # Use the same SDL library as Pygame, not an unrelated system installation.
+    library=Path(pg.__file__).parent/'SDL2.dll'
+    if not library.exists():return result
+    class Mode(ctypes.Structure):
+        _fields_=[('format',ctypes.c_uint32),('w',ctypes.c_int),('h',ctypes.c_int),
+                  ('refresh_rate',ctypes.c_int),('driverdata',ctypes.c_void_p)]
+    class RendererInfo(ctypes.Structure):
+        _fields_=[('name',ctypes.c_char_p),('flags',ctypes.c_uint32),
+                  ('num_texture_formats',ctypes.c_uint32),('texture_formats',ctypes.c_uint32*16),
+                  ('max_texture_width',ctypes.c_int),('max_texture_height',ctypes.c_int)]
+    try:
+        from pygame._sdl2.video import Window
+        window_id=Window.from_display_module().id
+        sdl=ctypes.CDLL(str(library))
+        sdl.SDL_GetWindowFromID.argtypes=[ctypes.c_uint32];sdl.SDL_GetWindowFromID.restype=ctypes.c_void_p
+        sdl.SDL_GetWindowDisplayIndex.argtypes=[ctypes.c_void_p];sdl.SDL_GetWindowDisplayIndex.restype=ctypes.c_int
+        sdl.SDL_GetCurrentDisplayMode.argtypes=[ctypes.c_int,ctypes.POINTER(Mode)]
+        sdl.SDL_GetDisplayName.argtypes=[ctypes.c_int];sdl.SDL_GetDisplayName.restype=ctypes.c_char_p
+        sdl.SDL_GetRenderer.argtypes=[ctypes.c_void_p];sdl.SDL_GetRenderer.restype=ctypes.c_void_p
+        sdl.SDL_GetRendererInfo.argtypes=[ctypes.c_void_p,ctypes.POINTER(RendererInfo)]
+        window=sdl.SDL_GetWindowFromID(window_id)
+        index=sdl.SDL_GetWindowDisplayIndex(window)
+        if index>=0:
+            result['display_index']=index
+            name=sdl.SDL_GetDisplayName(index)
+            result['monitor_name']=name.decode('utf-8',errors='replace') if name else None
+            mode=Mode()
+            if sdl.SDL_GetCurrentDisplayMode(index,ctypes.byref(mode))==0:
+                result['refresh_hz']=mode.refresh_rate or None
+                result['display_resolution']=[mode.w,mode.h]
+        renderer=sdl.SDL_GetRenderer(window)
+        if renderer:
+            info=RendererInfo()
+            if sdl.SDL_GetRendererInfo(renderer,ctypes.byref(info))==0:
+                result['renderer']=info.name.decode('utf-8',errors='replace')
+                result['renderer_vsync']=bool(info.flags & 4)  # SDL_RENDERER_PRESENTVSYNC
+    except (OSError,AttributeError,ImportError,pg.error) as error:
+        result['metadata_error']=str(error)
+    return result
+
+
+def assess_refresh(intervals_ms, refresh_hz, vsync_requested, renderer_vsync):
+    median=statistics.median(intervals_ms) if intervals_ms else None
+    expected=1000/refresh_hz if refresh_hz and refresh_hz>0 else None
+    stable=bool(expected and intervals_ms and all(abs(t-expected)<=expected*.25 for t in intervals_ms))
+    verified=bool(stable and vsync_requested and renderer_vsync)
+    return dict(sync_verified=verified,verification='software cadence only; physical display timing unverified',
+                frame_ms=expected,median_present_interval_ms=median,
+                probe_intervals_ms=[round(t,4) for t in intervals_ms],
+                timing_status='refresh_aligned' if verified else 'unverified')
+
+
+def exposure_plan(requested_ms, timing):
+    frame=timing.get('frame_ms')
+    if timing.get('sync_verified') and frame:
+        count=max(1,math.floor(requested_ms/frame+.5))
+        return dict(exposure_frames=count,planned_exposure_ms=count*frame)
+    return dict(exposure_frames=None,planned_exposure_ms=float(requested_ms))
+
+
+def trial_quality(timing, intervals, frames, actual_ms, planned_ms, onset_interval=None):
+    flags=[]
+    if not timing.get('sync_verified'):flags.append('refresh_sync_unverified')
+    frame=timing.get('frame_ms')
+    if frames and frame:
+        if any(t>frame*1.5 for t in intervals):flags.append('missed_refresh')
+        if any(t<frame*.5 for t in intervals):flags.append('presentation_not_refresh_aligned')
+        if onset_interval is not None and abs(onset_interval-frame)>frame*.5:
+            flags.append('onset_interval_unstable')
+        if abs(actual_ms-planned_ms)>frame*.5:flags.append('exposure_duration_mismatch')
+    elif abs(actual_ms-planned_ms)>5:flags.append('software_timer_overrun')
+    return dict(timing_reliable=not flags,timing_flags=flags,
+                software_exposure_ms=round(actual_ms,4),
+                max_present_interval_ms=round(max(intervals),4) if intervals else None,
+                onset_interval_ms=round(onset_interval,4) if onset_interval is not None else None)
+
+
+def calibration_durations(timing, minimum_ms=150, minimum_frames=2):
+    if not timing.get('sync_verified'):return [150,250,350,500,750,1000]
+    floor=max(minimum_ms,minimum_frames*timing['frame_ms'])
+    values=[10,20,33,50,75,100,150,250,350,500,750,1000,floor]
+    durations={exposure_plan(v,timing)['planned_exposure_ms'] for v in values if v>=floor}
+    durations.add(math.ceil(floor/timing['frame_ms']-1e-9)*timing['frame_ms'])
+    return sorted(v for v in durations if v>=floor-1e-6 and v<=1000+1e-6)

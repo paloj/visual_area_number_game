@@ -6,11 +6,212 @@ The original `numberadding.py` and its local edits are preserved as a legacy pro
 
 ## Install and run (Windows / PowerShell)
 
+**Have gaps in an existing map? Double-click `Fill Gaps.cmd`.** This takes the latest
+adaptive session and creates a separate continuation with up to **800 additional
+questions** (400 peripheral). Existing answers, exposure, spacing, and question-pool
+rules are preserved. It measures missing and lightly sampled locations between
+existing paths, targeting three answers per location, and does not expand outside
+the selected footprint. The original JSON is never overwritten. P pauses and H
+opens the growing map as usual. Restarting the launcher continues from the latest
+saved data in a new file.
+
+To choose a specific source or budget:
+
+```powershell
+.\.venv\Scripts\python.exe visual_game.py --fill-gaps saves\SESSION.json --questions 800
+```
+
 **Double-click `Start Game.cmd` to open the start menu.** Choose the player name,
 toggle **Skip practice**, and enter a fixed exposure in milliseconds. You can also
 set the question budget and distance between neighboring locations. Click **Start
 game** to begin. Click a field to replace its value; Tab switches fields and Enter
 starts. Esc exits without creating a session.
+
+**Advanced settings** opens a separate panel with Apply, Cancel, and Defaults:
+
+- Calibration floor in milliseconds (default 150). Lower it to opt into shorter
+  flashes; short calibration is enabled only after a successful refresh check.
+- Minimum calibration frames (default 2; 1-10). At 100 Hz, two frames are 20 ms;
+  at 60 Hz, two frames are about 33.33 ms. The millisecond floor also applies.
+- Calibration distance from fixation and question font size.
+- Background, question text, and fixation colors as six-digit hex values, with
+  or without `#`. A preview is shown. Invisible same-color combinations are rejected.
+- Optional viewing distance and physical screen width in centimeters. These are
+  saved notes, not an automatic visual-angle conversion.
+
+All applied settings are stored in the session JSON; resumed and extended runs
+use their saved settings. Advanced settings affect new runs, not a selected old map.
+Colors apply to the test stimuli; menus and report color scales keep their own colors.
+
+## Refresh timing and trial quality
+
+On Windows, the game defaults to SDL's Direct3D 11 renderer and requests VSync.
+Before testing, and after a pause, it checks 60 presentation intervals against the
+monitor's reported refresh rate after ten warm-up presentations. The renderer must
+report VSync and every checked interval must be within 25% of the nominal period.
+This is evidence of software presentation cadence, **not proof of physical pixel timing**.
+
+With that check passed, exposures use an integer number of refresh frames, rounded
+to the nearest frame (at least one). The start screen shows requested and planned
+duration. Question/blank images are prepared before onset, and input is checked
+between presentations. During exposure, input polling can therefore add up to
+roughly one refresh interval, plus system/keyboard delay; this is not a validated
+reaction-time instrument.
+
+Each trial saves requested duration, frame count, planned duration, software-measured
+duration, presentation intervals, onset interval, timing flags, and the display-check
+index. `actual_exposure_ms` remains a compatibility alias for the **software** measurement;
+it does not measure light from the monitor. JSON saves full interval arrays and display
+check history; CSV includes the timing summary and flags.
+
+Flags identify unverified synchronization, missed refreshes, abnormally short
+presentation intervals, unstable onset, and total exposure mismatch. Individual
+trial checks use half-frame tolerances. Heatmaps explicitly count flagged and old
+unchecked trials; flagged answers remain included in accuracy and sampling decisions,
+so they must not be treated as clean benchmark data. During calibration, a faulty
+trial excludes its entire center/peripheral pair from scoring. Fresh questions
+replace that pair at the same duration and location, preserving center/peripheral
+alternation. All attempts and exclusion markers remain saved. After eight rejected
+pairs in one block during a visit, calibration saves progress and exits for later
+continuation through Previous runs > Continue. Clean answers are retained. Earlier
+calibrations stopped by the old single-fault rule can also be continued this way.
+
+If sync cannot be established, the game permits an explicitly flagged exploratory
+run using its software timer at 150 ms or longer. Short calibration is disabled,
+and manually requested exposures below 150 ms are rejected. It never treats a
+reported VSync setting alone as sufficient. Moving to another display pauses the
+test; resumed runs require the saved monitor, window dimensions, sync status, and
+refresh rate (within 1%). Older trials remain unchecked rather than being relabeled.
+
+Saved display details include monitor name/index, display and window resolution,
+reported refresh rate, renderer, fullscreen state, Pygame/SDL versions, and software
+cadence diagnostics. Brightness, overdrive, VRR configuration, pixel response,
+input hardware latency, and physical display delay are not measured by this check.
+The metadata bridge currently supports the bundled Windows SDL library; unsupported
+platforms fall back to unverified timing. Physical timing requires external validation.
+
+Click **Mode** to cycle between:
+
+- **Wall Break**: a separate visible-board game. The center starts cleared.
+  Questions alternate center/peripheral, selecting only unbroken squares touching
+  a cleared square. Selection gently favors squares nearer the center (up to 1.5x
+  the weight of the farthest candidate), while retaining random selection and avoiding
+  the last two positions when alternatives exist. Eligible squares must neighbor
+  a cleared square (all eight neighbors count). One correct peripheral answer
+  clears that square, plays a brief break animation after the recorded
+  answer, and unlocks its neighbors. Incorrect/unsure/timed-out answers leave the
+  square intact for later retries. There are no discovery or beyond-failure probes.
+  A wrong, unsure, or timed-out **center** answer restores the latest still-cleared
+  peripheral square. Repeated center misses undo earlier breaks in reverse order;
+  the center itself stays cleared. A pending peripheral target is reselected if
+  undoing a break makes it unreachable. The stored answer history is not rewritten.
+  Each unsuccessful peripheral attempt deepens that square's red tint. Counts are
+  per square, survive save/resume, and remain if a cleared square is later restored.
+  Center penalties do not add peripheral misses. Continuing an older Wall Break
+  run enables penalties for future answers only; historical center misses are not
+  applied retroactively.
+  The board and HUD show cleared squares, percentage, and peripheral attempts.
+  The run ends when the board is cleared or the question budget is used. Failed
+  squares can be retried beyond the test mode's per-location repeat cap.
+  Square spacing automatically grows to fit the question text (at least 48 px).
+  Calibration, if enabled, runs before the board appears. Exposure stays fixed.
+  P/H and saving work normally; Previous runs supports Continue and Extend, but
+  Fill gaps does not apply. Saves are labeled `wall_break` and reports identify
+  visible-board game results, which should not be directly compared with hidden-grid
+  test heatmaps. Expansion pace and sampling preference do not affect this mode.
+
+- **Expand from center** (default): successful answers open neighboring positions.
+  Choose Slow, Balanced, or Fast expansion. These change how often the game expands,
+  fills gaps, or repeats uncertain locations; exposure stays fixed. Slow expansion
+  also requires three successes to open neighbors, instead of two.
+- **Whole screen**: automatically choose a grid spanning the screen, including
+  corners, from the question budget. Every planned peripheral location is visited
+  once before the next shuffled pass. A smaller budget gives a coarser map.
+  The preview shows exact location and repeat counts; at least 16 questions are needed.
+- **Refine previous map**: open saved runs with the entered additional budget.
+  Select an adaptive run and **Fill gaps**, or use **Extend** for more measurements.
+  Saved exposure and question rules are retained.
+
+The preference button cycles **Wider coverage / Balanced / More repeats**.
+For Whole screen these aim for roughly 3 / 5 / 10 peripheral answers per location,
+subject to grid shape and available space. For expansion they change the allocation
+and gap targets (1 / 3 / 5 answers). Adaptive coverage remains dependent on answers;
+the preview is not a promise to reach the screen edges. All budgets include the
+alternating center questions, leaving half for peripheral measurements.
+Whole-screen coverage means sampling regions, not testing every pixel; sparse
+maps still need more measurements to resolve a detailed boundary.
+
+New settings are saved with each run. Continuing retains its original settings.
+Sampler version 6 reduces repeat targets in successful local neighborhoods and
+stops revisiting settled inner cells. A successful location can open its immediate
+neighbors after one answer if at least three nearby measured locations have at
+least 90% accuracy and five combined successes, with no observed neighbor below
+75%. Slow expansion retains its usual confirmation requirement. A location with
+an isolated miss can settle after at least five answers and 80% accuracy when the
+same neighborhood support exists. This is a sampling heuristic, not a confidence
+claim. Untested gaps remain unknown and still receive measurements; exposure and
+spacing do not change. More repeats retains a two-answer gap target for successful
+supported locations; Balanced and Wider coverage can use one.
+
+Version 7 adds accelerated discovery when at least 31 of the last 32 peripheral
+answers are correct and not timing-flagged, and at least 15 of the last 16 center
+answers are correct. Balanced/Fast expansion then allocates 70% of slots to discovery,
+20% to gaps, and 10% to uncertain edges (with useful-work fallbacks). Discovery
+probes are at most two grid steps from an observed location with two successes and
+90% accuracy, and are blocked near observed low-accuracy locations. Successful probes
+can receive a second answer to support the next step. This intentionally produces a
+coarser exploratory map while performance remains high; skipped positions are never
+colored as measured. When performance drops, normal gap and edge refinement resumes.
+Slow expansion and Fill gaps do not use these probes. Exposure remains fixed.
+
+Version 8 selects among useful regions using recent peripheral history across all
+task types, rather than balancing outward exploration alone. Regions sampled less
+in the last 24 peripheral trials receive more weight. When alternatives exist, it
+avoids a third consecutive target in one quadrant and positions within two grid
+steps of the last two targets. It randomizes task order within 20-trial blocks;
+regions are not shown in a fixed rotation. If a region has no available normal
+targets, measured locations below the repeat ceiling can receive regional rechecks.
+This does not force expansion through failures or assume a symmetric field.
+Constraints relax when there are no alternatives, so absolute unpredictability is
+not guaranteed. Center/peripheral alternation and exposure remain unchanged.
+These changes cannot verify gaze or correct historical results affected by eye movements.
+
+Version 8 also reserves two randomized slots per 20 peripheral trials for probes
+beyond locations with at least two attempts and zero successes, when candidates
+exist. Probes search outward in those directions: 75% prefer positions within four
+grid steps of a failed location; the remaining searches may span the screen in
+that direction. Previously untested points and isolated one-answer successes are
+eligible. Confirmed successes can open neighbors as a separate island. If ordinary
+work is exhausted, probes can also use otherwise idle slots. Nearby failure no
+longer ends a version-8 run after 24 questions; its question budget remains the limit.
+This explores possible disconnected regions but cannot guarantee finding every island.
+Explicit Fill gaps runs keep their selected footprint and do not use these probes.
+
+Continuing or extending a version-5, version-6, or version-7 adaptive run now upgrades its future sampling
+to version 8 and records the change and answer count in `sampler_changes`. Existing
+answers and any already scheduled pair stay unchanged. Older versions and explicit
+Fill gaps runs retain their existing rules.
+Extending Whole screen adds balanced passes on the same grid, preserving comparability.
+Whole-screen runs use Extend rather than the adaptive Fill gaps option.
+
+For direct launch without the menu:
+
+```powershell
+.\.venv\Scripts\python.exe visual_game.py --no-menu --sampling whole_screen --questions 400 --sampling-preference coverage --skip-practice --exposure-ms 350
+.\.venv\Scripts\python.exe visual_game.py --no-menu --expansion-pace fast --sampling-preference balanced
+```
+
+Choose **Previous runs: continue, extend, or fill gaps** to browse saved sessions.
+Click a run (or use Up/Down or the mouse wheel), then choose:
+
+- **Continue:** finish the remaining questions with the saved settings.
+- **Extend:** add the entered number of questions to the existing budget, preserving
+  its sampling rules and exposure, in a separate file.
+- **Fill gaps:** add up to the entered number of questions between previously
+  measured paths, preserving exposure and existing answers, in a separate file.
+
+For an older map with large holes, choose **Fill gaps** rather than Extend, which
+keeps that run's original sampler. The additional count includes central trials.
 
 The menu suggests **350 ms** when no exposure was supplied. This value is used only
 when Skip practice is checked; otherwise practice selects the exposure. Exposure
@@ -36,50 +237,92 @@ To **skip practice**, add `--skip-practice`. This uses a fixed **150 ms** exposu
 
 The selected duration is shown before measurement and saved with the session,
 along with a flag recording that practice was skipped. Resume retains those settings;
-skip/exposure flags are for new sessions only. Without `--skip-practice`, central
-practice is selected initially in the menu. Add **`--no-menu`** to run directly
+skip/exposure flags are for new sessions only. Without `--skip-practice`, peripheral
+calibration is selected initially in the menu. Add **`--no-menu`** to run directly
 with command-line settings. The menu is not shown when resuming a session or
 regenerating a report.
 
-New sessions start close to fixation and expand after successful answers. For a
+Default sessions start close to fixation and expand after successful answers. For a
 shorter exploratory run, custom spacing, or the original uniform grid:
 
 ```powershell
 .\.venv\Scripts\python.exe visual_game.py --name Janne --questions 320
 .\.venv\Scripts\python.exe visual_game.py --name Janne --spacing 32
-.\.venv\Scripts\python.exe visual_game.py --sampling uniform --grid 11 --repeats 10
+.\.venv\Scripts\python.exe visual_game.py --no-menu --sampling uniform --grid 11 --repeats 10
 .\.venv\Scripts\python.exe visual_game.py --windowed --questions 48
 ```
 
 ## Procedure
 
-1. Central practice uses blocks of 10 questions at 1000, 750, 500, 350, 250,
-   then 150 ms. Stop shortening at the first block below 9/10 correct. Use the
-   shortest passed duration for the entire measured session. If the first block
-   fails, save practice and do not begin measurement. This is an initial heuristic,
-   not a validated threshold estimator. New sessions include zero operands but
-   display them as **Z**, in both practice and measurement. Totals are sampled
-   evenly from 0 through 9: `Z+4` means 0+4, `4+Z` means 4+0, and `Z+Z` means 0+0.
-   Use the regular number keys or numpad; **0 remains the answer key for zero**.
+1. Calibration alternates center and peripheral questions, starting at **500 ms**.
+   Peripheral flashes appear **96 pixels from fixation** in eight shuffled directions
+   (reduced only if needed to fit the screen). Each search block has eight central
+   and eight peripheral questions: passing requires **7/8 central and 6/8 peripheral**.
+   Passing shortens exposure through 350, 250, and 150 ms by default; an initial failure increases
+   it to 750 and then 1000 ms. The last passing duration is checked with a separate
+   **32-question confirmation block**, requiring **14/16 central and 12/16 peripheral**.
+   Failed confirmation moves to the next longer duration and confirms again.
+   With a lower Advanced calibration floor and verified software refresh cadence,
+   the search also uses shorter candidates (100, 75, 50, 33, 20, and 10 ms), rounded
+   to supported frame counts and limited by the selected minimum frame count/floor.
+   Duplicate frame counts are removed. The actual candidate list is saved for resume.
+   New calibrations also refine the interval between a passing and failing duration
+   before confirmation. For example, a pass at 250 ms and failure at 150 ms leads
+   to a test at 200 ms. Midpoints are frame-aligned when synchronization is available;
+   refinement stops within 25 ms or two frames, whichever is larger. This avoids
+   choosing an overly easy duration solely because of a coarse calibration step.
+   Completed calibrations and their measured runs keep their existing exposure.
+   If 1000 ms cannot pass, save calibration without starting measurement.
+   Keep looking at the center throughout; do not track the peripheral flashes.
+   The confirmed exposure stays fixed during measurement. Calibration answers are
+   excluded from heatmaps, and interrupted blocks resume without losing answers.
+   This is a starting-difficulty heuristic, not a validated threshold estimator;
+   a fixed pixel distance is not a standardized visual angle, and gaze is not verified.
+   It does not guarantee success farther from fixation or assume a heatmap shape.
+   Existing sessions retain their original calibration method; manual exposure
+   via Skip practice is still available. New sessions include zero operands but
+   display them as **Z**, in both practice and measurement. **The answer is chosen
+   first**, then its operands: each shuffled block of **45 questions contains five
+   of each answer 1-9**. Exactly nine questions in that block contain one Z (20%).
+   Five of those are the answer-1 questions, which necessarily use Z+1 or 1+Z;
+   the other four Z slots are randomly selected. Remaining questions use randomly
+   chosen nonzero operands that add to the selected total.
+   `Z+Z` is excluded, so numpad 0 is never needed. Consecutive repeats remain possible.
+   Practice, central trials, and peripheral trials have separate balanced streams.
+   This makes Z 10% of displayed operands over complete blocks. Partial blocks can
+   differ. Answer totals are balanced; individual operand digits need not be.
 2. A 500 ms fixation interval precedes each question. Keep looking at the center.
 3. Measured questions strictly alternate **center, peripheral**. By default,
    peripheral positions start at the eight neighbors of fixation on a fine lattice
    with **32-pixel spacing**. Cardinal neighbors are 32 pixels away; diagonal ones
    are about 45 pixels away. `--spacing` changes this distance. The question stays
    inside the screen. There are no distractors.
-4. At least **three correct answers and 75% accuracy** at a location open its eight
-   neighbors. Locations with no
+4. Normally **two correct answers and 75% accuracy** at a location open its eight
+   neighbors. Version 6 can open neighbors sooner with the local support described
+   above, and stops routine repeats in settled successful areas. Locations with no
    successes in three attempts stop local expansion there. The sampler prioritizes
-   under-sampled frontier locations, breaking ties toward the center. There are
+   **outward exploration for 40% of peripheral trials**, **gap filling for 35%**,
+   **uncertain-edge repeats for 20%**, and **interior checks for 5%**, when available.
+   Gap filling samples between previously tested points in the same row or column,
+   next to an observed location, normally targeting three answers per location;
+   consistently successful areas use lower targets in version 6. It does not
+   interpolate scores or assume that an untested location is successful. When the
+   number of untested internal locations exceeds 25% of tested locations (minimum
+   eight), outward slots temporarily become gap-filling slots to prevent long spokes.
+   Empty categories fall back to other useful work. Outward exploration favors
+   the outermost eligible locations and confirms promising first successes,
+   sharing opportunities among eight directions. Mixed results get repeat checks;
+   occasional inner checks monitor consistency. Exposure stays fixed. There are
    **no random distant probes**, including when the local frontier is exhausted.
-   Each target is within one lattice step of fixation or a qualifying location.
+   Ordinary frontier targets are within one lattice step of fixation or a qualifying
+   location. Accelerated discovery and beyond-failure probes use the exceptions above.
    Different directions can expand independently; no circle, oval, or other boundary
    is fitted. This bounds local expansion, not the distance between targets on
    opposite sides of fixation (a center trial always comes between them).
    Locations receive at most `--repeats` answers (default 10, minimum 3).
-   If all 24 initial nearby attempts fail, stop and report the unresolved transition
-   instead of continuing an uninformative run.
-   When no eligible local locations remain, save the partial map and finish.
+   Older samplers stop after 24 initial failures; version 8 continues probing beyond
+   failed locations. When no eligible locations or probes remain, save the partial map
+   and finish.
 5. The default **upper budget is 1600 measured questions**, including central trials.
    `--questions` changes it (use an even number). A partial map is available on exit;
    reaching the budget does not mean that the whole screen has been mapped.
@@ -96,6 +339,15 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 - **Space during a question:** couldn't tell (recorded as `unsure`, incorrect).
 - **Space on an instruction/break screen:** continue.
 - **P:** pause at any time during practice or the measured test.
+- **Esc on pre-game intro screens:** return to the main menu, including when practice
+  is skipped. The unstarted run is saved without adding answers.
+- **Esc during calibration:** save completed calibration answers and return directly
+  to the main menu, including from calibration instructions or its pause screen.
+  Continue the saved run later through Previous runs. Q still exits the application.
+- **Return to main menu:** on the pause screen, click **Save and return to main
+  menu** or press **M**. The current run is saved for Previous runs > Continue;
+  an interrupted question is not counted. This also works during calibration and
+  Wall Break. Q / Esc still saves and exits the application.
 - **H:** pause, generate the current heatmap, and open it in your browser.
 - The pause screen has clickable **Continue**, **Generate and open heatmap**, and
   **Save and exit** buttons. P, Space, or Enter continues. H generates a report.
@@ -145,7 +397,7 @@ resuming a windowed run. Old CSV files cannot be resumed or reliably turned into
 spatial maps because their central-trial coordinates were recorded incorrectly.
 Existing JSON sessions retain their saved sampling and question rules on resume,
 including the earlier adaptive version's wider probes and zero operands. Start a
-**new session** to use smaller local steps and Z notation for zero. Practice runs again
+**new session** to use outward-priority sampling and the balanced Z pool without Z+Z. Practice runs again
 for the changed question pool; previous data is never remapped or mixed in.
 
 ## Interpretation and development

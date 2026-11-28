@@ -10,10 +10,36 @@ from unittest.mock import patch
 
 from game_core import (make_schedule, choose_exposure, save_session,
                        load_session, cell_stats, write_heatmap, adaptive_layout,
-                       adaptive_pair, question, question_text, export_heatmaps, QuitGame)
+                       adaptive_pair, question, question_text, balanced_question, export_heatmaps, QuitGame,
+                       coverage_interior, answer_first_question)
 
 
 class SamplingTests(unittest.TestCase):
+    def test_answer_first_balances_totals_and_limits_z(self):
+        for seed in (42,12345,3467756264):
+            for stream in ('practice','center','peripheral'):
+                for block in range(5):
+                    pairs=[answer_first_question(seed,block*45+i,stream) for i in range(45)]
+                    self.assertEqual(Counter(a+b for a,b in pairs),{n:5 for n in range(1,10)})
+                    self.assertEqual(sum(a==0 or b==0 for a,b in pairs),9)
+                    self.assertTrue(all(a>=0 and b>=0 and a+b>0 for a,b in pairs))
+
+    def test_uniform_schedule_uses_answer_first_pool(self):
+        schedule=make_schedule(1920,1080,40,24,2,42,9,zero_symbol='Z',
+                               question_pool='answer_balanced_z_v2')
+        for kind in ('center','peripheral'):
+            rows=[t for t in schedule if t['kind']==kind]
+            self.assertEqual([(t['a'],t['b']) for t in rows],
+                             [answer_first_question(42,i,kind) for i in range(len(rows))])
+
+    def test_balanced_z_blocks_have_no_zero_answers(self):
+        for stream in ('practice','center','peripheral'):
+            for block in range(20):
+                pairs=[balanced_question(42,block*10+i,stream) for i in range(10)]
+                self.assertEqual(sum(a==0 or b==0 for a,b in pairs),2)
+                self.assertTrue(all(1 <= a+b <= 9 for a,b in pairs))
+                self.assertEqual(pairs,[balanced_question(42,block*10+i,stream) for i in range(10)])
+
     def test_zero_notation_and_numeric_answers(self):
         self.assertEqual(question_text(dict(a=0,b=0,zero_symbol='Z')),'Z+Z')
         self.assertEqual(question_text(dict(a=0,b=4,zero_symbol='Z')),'Z+4')
@@ -72,6 +98,190 @@ class SamplingTests(unittest.TestCase):
 
 
 class AdaptiveTests(unittest.TestCase):
+    def test_v8_probes_beyond_all_failed_nearby_locations(self):
+        from game_core import adaptive_targets
+        session=self.session();session.update(adaptive_version=8)
+        columns=session['columns'];middle=session['rows']//2*columns+columns//2
+        failed={middle+dr*columns+dc for dr in (-1,0,1) for dc in (-1,0,1)}-{middle}
+        for c in sorted(failed):
+            for _ in range(3):self.answer_pair(session,adaptive_targets(session,c,'outward',random.Random(1),len(session['trials'])//2),False)
+        # Old versions stopped here. An unmeasured island must remain discoverable.
+        pair=adaptive_pair(session)
+        self.assertTrue(pair);self.assertEqual(pair[1]['sampling'],'beyond_failure')
+        island=pair[1]['cell']
+        self.assertNotIn(island,failed)
+        self.answer_pair(session,pair,True)
+        self.answer_pair(session,adaptive_targets(session,island,'beyond_failure',random.Random(1),len(session['trials'])//2),True)
+        selected=[]
+        for _ in range(40):
+            pair=adaptive_pair(session);self.assertTrue(pair)
+            selected.append(pair[1])
+            self.answer_pair(session,pair,True)
+        r,c=divmod(island,columns)
+        self.assertTrue(any(t['cell']!=island and max(abs(t['cell']//columns-r),abs(t['cell']%columns-c))<=1 for t in selected))
+        stats=cell_stats(session)
+        self.assertTrue(all(stats[c]['successes']==0 for c in failed if not any(t['cell']==c for t in selected)))
+
+    def test_v8_balances_asymmetric_field_and_avoids_local_repetition(self):
+        session=self.session();session.update(adaptive_version=8)
+        selected=[]
+        def quadrant(t):return 2*(t['y']>=720)+(t['x']>=1720)
+        for i in range(220):
+            pair=adaptive_pair(session);self.assertTrue(pair)
+            # Same saved state must generate the same target after interruption.
+            self.assertEqual(pair,adaptive_pair(session))
+            target=pair[1];selected.append(target)
+            dx,dy=target['x']-1720,target['y']-720
+            self.answer_pair(session,pair,dx*dx+dy*dy<140**2 or (dx>0 and dy>0 and dx*dx+dy*dy<500**2))
+        recent=selected[-96:]
+        counts=Counter(quadrant(t) for t in recent)
+        self.assertEqual(len(counts),4)
+        self.assertLessEqual(max(counts.values()),36)
+        self.assertTrue(all(a['cell']!=b['cell'] for a,b in zip(recent,recent[1:])))
+        self.assertTrue(all(not(quadrant(a)==quadrant(b)==quadrant(c)) for a,b,c in zip(recent,recent[1:],recent[2:])))
+        for row in recent:
+            self.assertTrue(0<=row['x']<session['width'] and 0<=row['y']<session['height'])
+
+    def test_v7_discovers_farther_and_keeps_gap_measurements(self):
+        import math
+        reaches=[]
+        for version in (6,7):
+            session=self.session();session.update(adaptive_version=version)
+            for _ in range(160):
+                stats=cell_stats(session)
+                pair=adaptive_pair(session);target=pair[1]
+                if target['sampling']=='discovery':
+                    columns=session['columns'];r,c=divmod(target['cell'],columns)
+                    anchors=[a for a,v in stats.items() if a!=session['rows']//2*columns+columns//2 and v['successes']>=2 and v['accuracy']>=.9]
+                    self.assertTrue(any(max(abs(r-a//columns),abs(c-a%columns))<=2 for a in anchors))
+                self.answer_pair(session,pair,True)
+            peripheral=[r for r in session['trials'] if r['kind']=='peripheral']
+            reaches.append(max(math.hypot(r['x']-1720,r['y']-720) for r in peripheral))
+            if version==7:
+                self.assertTrue(any(r['sampling']=='gap_fill' for r in peripheral))
+                self.assertTrue(any(r['sampling']=='discovery' for r in peripheral))
+                # A run of failures disables accelerated discovery rather than
+                # inferring continued success from older answers.
+                for row in peripheral[-32:]:row['correct']=False
+                self.assertNotEqual(adaptive_pair(session)[1]['sampling'],'discovery')
+        self.assertGreater(reaches[1],reaches[0]*1.3)
+
+    def test_v6_moves_past_successful_neighborhood_despite_isolated_slip(self):
+        import random
+        from game_core import adaptive_targets
+        session=self.session();session.update(adaptive_version=6)
+        columns=session['columns'];middle=session['rows']//2*columns+columns//2
+        inner={middle+dr*columns+dc for dr in (-1,0,1) for dc in (-1,0,1)}-{middle}
+        for cell in sorted(inner):
+            for i in range(5):
+                pair=adaptive_targets(session,cell,'outward',random.Random(1),len(session['trials'])//2)
+                self.answer_pair(session,pair,not(cell==middle+1 and i==0))
+        for _ in range(40):
+            pair=adaptive_pair(session)
+            self.assertTrue(pair)
+            self.assertNotIn(pair[1]['cell'],inner)
+            before={r['cell'] for r in session['trials']}
+            row,col=divmod(pair[1]['cell'],columns)
+            self.assertTrue(any(max(abs(row-c//columns),abs(col-c%columns))<=1 for c in before))
+            self.answer_pair(session,pair,True)
+
+    def test_v6_keeps_uncertain_locations_in_repeat_pool(self):
+        import random
+        from game_core import adaptive_targets
+        session=self.session();session.update(adaptive_version=6)
+        columns=session['columns'];middle=session['rows']//2*columns+columns//2
+        uncertain=middle+1
+        for dr in (-1,0,1):
+            for dc in (-1,0,1):
+                cell=middle+dr*columns+dc
+                if cell==middle:continue
+                for i in range(4):
+                    pair=adaptive_targets(session,cell,'outward',random.Random(1),len(session['trials'])//2)
+                    self.answer_pair(session,pair,cell!=uncertain or i%2==0)
+        found=False
+        for i in range(20):
+            pair=adaptive_pair(session)
+            found|=pair[1]['cell']==uncertain and pair[1]['sampling']=='edge_repeat'
+            self.answer_pair(session,pair,pair[1]['cell']!=uncertain or i%2==0)
+        self.assertTrue(found)
+
+    def test_v4_fills_between_paths_instead_of_only_extending_spokes(self):
+        missing=[]
+        for version in (3,4):
+            session=self.session()
+            session.update(adaptive_version=version,question_pool='balanced_z_v1')
+            for _ in range(300):
+                pair=adaptive_pair(session)
+                self.assertTrue(pair)
+                self.answer_pair(session,pair,True)
+            tested={t['cell'] for t in session['trials']}
+            inside=coverage_interior(tested,session['columns'],session['rows'])
+            missing.append(len(inside-tested))
+            if version==4:
+                self.assertTrue(any(t.get('sampling')=='gap_fill' for t in session['trials']))
+        self.assertLess(missing[1],missing[0]/2)
+
+    def test_gap_only_continuation_stays_in_original_footprint(self):
+        session=self.session()
+        session.update(adaptive_version=4,sampling_mode='fill_gaps',question_pool='balanced_z_v1')
+        columns=session['columns'];middle=session['rows']//2*columns+columns//2
+        cells=[middle-2*columns,middle+2*columns,middle-2,middle+2]
+        for cell in cells:
+            row,col=divmod(cell,columns)
+            target=dict(kind='peripheral',cell=cell,x=1720+(col-columns//2)*48,
+                        y=720+(row-session['rows']//2)*48,a=2,b=3)
+            center=dict(target,kind='center',cell=middle,x=1720,y=720)
+            self.answer_pair(session,[center,target],True)
+        session['refinement_footprint']=cells+[middle]
+        original=coverage_interior(set(cells+[middle]),columns,session['rows'])
+        before=len(session['trials'])
+        for _ in range(100):
+            pair=adaptive_pair(session)
+            if not pair:break
+            self.assertEqual(pair[1]['sampling'],'gap_fill')
+            self.assertIn(pair[1]['cell'],original)
+            self.answer_pair(session,pair,False)
+        self.assertGreater(len(session['trials']),before)
+        stats=cell_stats(session)
+        self.assertTrue(all(stats[c]['n']==3 for c in original if c!=middle))
+
+    def test_v3_expands_farther_with_same_successes_and_budget(self):
+        import math
+        reaches=[]
+        for version in (2,3):
+            session=self.session()
+            session.update(adaptive_layout(3440,1440,40,24,32),adaptive_version=version,
+                           question_pool='balanced_z_v1',zero_symbol='Z',exposure_ms=350)
+            for i in range(240):
+                pair=adaptive_pair(session)
+                self.assertTrue(pair)
+                if version==3:
+                    target=pair[1]
+                    stats=cell_stats(session)
+                    anchors=[(1720,720)]+[(r['x'],r['y']) for r in session['trials']
+                        if r['kind']=='peripheral' and stats[r['cell']]['successes']>=2
+                        and stats[r['cell']]['accuracy']>=.75]
+                    self.assertTrue(any(max(abs(target['x']-x),abs(target['y']-y))<=32 for x,y in anchors))
+                    self.assertTrue(all(1<=t['a']+t['b']<=9 for t in pair))
+                self.answer_pair(session,pair,True)
+            self.assertEqual(session['exposure_ms'],350)
+            periph=[r for r in session['trials'] if r['kind']=='peripheral']
+            reaches.append(max(math.hypot(r['x']-1720,r['y']-720) for r in periph))
+            if version==3:
+                self.assertEqual(sum(r['sampling']=='interior_check' for r in periph),24)
+                self.assertTrue(all(r['sampling'] in ('outward','interior_check') for r in periph))
+        self.assertGreater(reaches[1],reaches[0]*2)
+
+    def test_v3_repeats_uncertain_edges_in_reserved_slots(self):
+        session=self.session()
+        session.update(adaptive_version=3,question_pool='balanced_z_v1')
+        pair=adaptive_pair(session)
+        for i in range(6):
+            self.answer_pair(session,pair,i<2)
+        next_pair=adaptive_pair(session)
+        self.assertEqual(next_pair[1]['sampling'],'edge_repeat')
+        self.assertEqual(next_pair[1]['cell'],pair[1]['cell'])
+
     def session(self):
         return dict(schema_version=1, width=3440, height=1440, grid=9,
                     **adaptive_layout(3440, 1440, 40, 24, 48), repeats=10,
@@ -221,7 +431,7 @@ class StorageTests(unittest.TestCase):
 
     def check_game_resume(self, sampling, skip_practice=False, exposure_ms=None):
         from visual_game import run, QuitGame
-        practice_count = 0 if skip_practice else 60
+        practice_count = 0 if skip_practice else 96
         expected_exposure = (exposure_ms or 150) if skip_practice else 150
 
         class FakeDisplay:
@@ -275,7 +485,18 @@ class StorageTests(unittest.TestCase):
                 self.assertEqual((trial['x'], trial['y']), (target['x'], target['y']))
             self.assertTrue(all(t['a'] >= 0 and t['b'] >= 0 and t['a']+t['b'] <= 9
                                 and t['zero_symbol']=='Z' for t in finished['trials']))
-            self.assertEqual(finished['question_pool'],'zero_z')
+            self.assertEqual(finished['question_pool'],'answer_balanced_z_v2')
+            self.assertEqual(finished['adaptive_version'],8)
+            self.assertTrue(all(t['a']+t['b']>=1 for t in finished['trials']))
+            for phase,kind in [('practice','center'),('measurement','center'),('measurement','peripheral')]:
+                subset=[t for t in finished['trials'] if t['phase']==phase and (phase=='practice' or t['kind']==kind)]
+                stream='practice' if phase=='practice' else kind
+                self.assertEqual([(t['a'],t['b']) for t in subset],
+                                 [answer_first_question(42,i,stream) for i in range(len(subset))])
+                for start in range(0,len(subset)-44,45):
+                    block=subset[start:start+45]
+                    self.assertEqual(sum(t['a']==0 or t['b']==0 for t in block),9)
+                    self.assertEqual(Counter(t['a']+t['b'] for t in block),{n:5 for n in range(1,10)})
 
     def test_roundtrip_partial_results_and_resume_position(self):
         schedule = make_schedule(1920, 1080, 60, 32, 2, 42)
