@@ -31,6 +31,66 @@ def session():
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_optional_fine_calibration_reaches_five_ms_resolution(self):
+        class FineDisplay(CalibrationDisplay):
+            def choose_fine_calibration(self,duration,candidate,timing):
+                self.offered=(duration,candidate)
+                return True
+        for threshold in (180,195,205):
+            with self.subTest(threshold=threshold),TemporaryDirectory() as directory:
+                s=session();s.update(calibration_version=5,display_settings=dict(sync_verified=True,frame_ms=5))
+                display=FineDisplay(threshold)
+                self.assertTrue(calibrate(display,s,Path(directory)/'fine.json'))
+                self.assertEqual(s['exposure_ms'],threshold)
+                self.assertTrue(s['calibration']['fine_tuning'])
+                self.assertLessEqual(s['calibration']['last_pass']-s['calibration']['failed_lower'],5.000001)
+                self.assertEqual(s['calibration']['blocks'][-1]['stage'],'confirm')
+                self.assertEqual(measured_trials(s),[])
+
+    def test_fine_calibration_offer_can_be_declined_or_resumed(self):
+        from game_core import ReturnToMenu
+        class LeaveOffer(CalibrationDisplay):
+            def choose_fine_calibration(self,*args):raise ReturnToMenu
+        with TemporaryDirectory() as directory:
+            s=session();s.update(calibration_version=5,display_settings=dict(sync_verified=True,frame_ms=5))
+            path=Path(directory)/'offer.json'
+            with self.assertRaises(ReturnToMenu):calibrate(LeaveOffer(195),s,path)
+            restored=load_session(path)
+            self.assertIsNone(restored['exposure_ms'])
+            self.assertEqual(restored['calibration']['stage'],'offer_fine')
+            count=len(restored['trials']);confirmed=restored['calibration']['duration']
+            self.assertTrue(calibrate(CalibrationDisplay(195),restored,path))
+            self.assertEqual(restored['exposure_ms'],confirmed)
+            self.assertEqual(len(restored['trials']),count)
+
+    def test_fine_calibration_resumes_mid_block_and_respects_refresh(self):
+        class StopFine(CalibrationDisplay):
+            def choose_fine_calibration(self,*args):
+                self.stop=self.calls+3
+                return True
+        with TemporaryDirectory() as directory:
+            s=session();s.update(calibration_version=5,display_settings=dict(sync_verified=True,frame_ms=1000/120))
+            path=Path(directory)/'fine.json'
+            with self.assertRaises(QuitGame):calibrate(StopFine(195),s,path)
+            restored=load_session(path)
+            self.assertTrue(restored['calibration']['fine_tuning'])
+            self.assertTrue(calibrate(CalibrationDisplay(195),restored,path))
+            for block in restored['calibration']['blocks']:
+                frames=block['exposure_ms']/(1000/120)
+                self.assertAlmostEqual(frames,round(frames))
+
+    def test_unverified_timing_disables_fine_calibration(self):
+        class FineDisplay(CalibrationDisplay):
+            def choose_fine_calibration(self,duration,candidate,timing):
+                self.candidate=candidate
+                return True
+        with TemporaryDirectory() as directory:
+            s=session();s['calibration_version']=5
+            display=FineDisplay(195)
+            self.assertTrue(calibrate(display,s,Path(directory)/'unverified.json'))
+            self.assertIsNone(display.candidate)
+            self.assertFalse(s['calibration'].get('fine_tuning',False))
+
     def test_fine_search_tests_200_between_150_and_250(self):
         with TemporaryDirectory() as directory:
             s=session();s.update(calibration_version=4,display_settings=dict(sync_verified=True,frame_ms=10))

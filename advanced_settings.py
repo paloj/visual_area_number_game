@@ -3,12 +3,13 @@ import re
 
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
-              wall_crack_hex='#CDE2E6',viewing_distance_cm='',monitor_width_cm='')
+              wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='')
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
         ('calibration_radius_px','Calibration distance (pixels)'),('font_size','Question font size (pixels)'),
         ('background_hex','Background #RRGGBB'),('text_hex','Question text #RRGGBB'),
         ('fixation_hex','Fixation cross #RRGGBB'),('wall_crack_hex','Wall break crack #RRGGBB'),
+        ('wall_crack_opacity','Crack opacity % (0 hidden, 100 solid)'),
         ('viewing_distance_cm','Viewing distance (cm, optional)'),
         ('monitor_width_cm','Visible screen width (cm, optional)')]
 
@@ -16,7 +17,7 @@ FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
 def validate(values):
     result={**DEFAULTS,**values}
     for key,lo,hi in [('calibration_min_ms',1,150),('minimum_frames',1,10),
-                       ('calibration_radius_px',16,500),('font_size',16,96)]:
+                       ('calibration_radius_px',16,500),('font_size',16,96),('wall_crack_opacity',0,100)]:
         try:result[key]=int(result[key])
         except (ValueError,TypeError):raise ValueError(f'{dict(FIELDS)[key]} must be a whole number.')
         if not lo<=result[key]<=hi:raise ValueError(f'{dict(FIELDS)[key]}: enter {lo}-{hi}.')
@@ -43,14 +44,14 @@ def rgb(color):
 
 class AdvancedMenu:
     def __init__(self,display,settings):
-        self.display=display;self.values={k:str(v) for k,v in settings.items()}
+        self.display=display;self.values={k:str(v) for k,v in {**DEFAULTS,**settings}.items()}
         self.active=FIELDS[0][0];self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={}
 
     def draw(self):
         d,pg=self.display,self.display.pg
         d.screen.fill((12,18,28))
-        left,top=(d.width-900)//2,max(8,(d.height-690)//2)
+        left,top=(d.width-900)//2,max(8,(d.height-750)//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('ADVANCED SETTINGS',left,top)
@@ -59,13 +60,13 @@ class AdvancedMenu:
         sections=[
             ('TIMING AND CALIBRATION',
              'The game requests refresh sync. Short calibration requires a stable startup check.',
-             FIELDS[:4],top+75),
+             FIELDS[:4],top+65),
             ('APPEARANCE',
              'These settings affect question visibility and task difficulty.',
-             FIELDS[4:8],top+285),
+             FIELDS[4:9],top+260),
             ('PHYSICAL DISPLAY NOTES',
              'Optional notes only; they do not automatically convert pixels to visual angle.',
-             FIELDS[8:],top+470),
+             FIELDS[9:],top+520),
         ]
         for heading,description,fields,section_top in sections:
             label(heading,left,section_top,(160,210,200))
@@ -77,26 +78,28 @@ class AdvancedMenu:
                 pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
                 pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
                 label(self.values[key],x+10,y+32)
-        preview=pg.Rect(left+620,top+285,280,48)
+        preview=pg.Rect(left+620,top+260,280,48)
         try:
             settings=validate(self.values)
             pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
+            from wall_break import draw_cracks
+            draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
             font=pg.font.Font(None,min(settings['font_size'],64))
             surface=font.render('Z+4',True,rgb(settings['text_hex']))
             d.screen.blit(surface,surface.get_rect(center=preview.center))
             pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+25,preview.centery-5),(preview.x+25,preview.centery+5))
             pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+20,preview.centery),(preview.x+30,preview.centery))
         except ValueError:pass
-        label('PREVIEW',left+510,top+295,(160,178,200))
+        label('PREVIEW',left+510,top+270,(160,178,200))
         label(self.error or 'Apply saves this panel. Defaults restores the recommended values. Cancel discards edits.',
-              left,top+585,
+              left,top+650,
               (255,160,140) if self.error else (160,178,200))
         self.buttons={}
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
-            box=pg.Rect(left+i*305,top+620,285,45);self.buttons[key]=box
+            box=pg.Rect(left+i*305,top+680,285,40);self.buttons[key]=box
             pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+12)
         label('Tab switches fields. Enter applies. Esc cancels. Ctrl+A replaces the value.',
-              left,top+680,(160,178,200))
+              left,top+730,(160,178,200))
         pg.display.flip()
 
     def apply(self):

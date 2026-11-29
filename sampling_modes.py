@@ -69,7 +69,7 @@ def expansion_policy(pace='balanced',preference='balanced'):
 
 def plan_summary(mode,width,height,text_size,questions,preference,pace):
     if mode=='wall_break':
-        return (f'{questions} questions maximum, alternating center and available squares.',
+        return ('No question limit: clear the whole board, with pause/save/continue anytime.',
                 'Difficulty sets hits and revival penalties; exposure stays separate. No probes.')
     if mode=='refine':
         return (f'Up to {questions} additional questions; {questions//2} peripheral trials.',

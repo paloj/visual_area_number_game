@@ -64,22 +64,30 @@ class WallBreakTests(unittest.TestCase):
                     self.assertEqual(board_details(restored,True,True),board_details(s,True,True))
                     self.assertEqual(next_pair(restored),next_pair(s))
 
-    def test_medium_run_extension_preserves_difficulty_and_exposure(self):
+    def test_medium_run_continuation_preserves_difficulty_and_exposure(self):
         from visual_game import run
         from test_continuation import FakeDisplay
-        with TemporaryDirectory() as directory,patch('visual_game.Display',FakeDisplay),patch('builtins.print'):
+        from game_core import QuitGame
+        class StopDisplay(FakeDisplay):
+            limit=16
+            def trial(self,*args):
+                if args[-1]>self.limit:raise QuitGame
+                return super().trial(*args)
+        with TemporaryDirectory() as directory,patch('visual_game.Display',StopDisplay),patch('builtins.print'):
             args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Wall',timeout=5,
                  output=directory,sampling='wall_break',wall_difficulty='medium',spacing=32,questions=16,
                  skip_practice=True,exposure_ms=250,no_menu=True)
             run(args);path=next(Path(directory).glob('*.json'));s=load_session(path)
             self.assertEqual(s['wall_difficulty'],'medium')
             self.assertEqual(s['wall_rules'],dict(hits_to_break=2,revival_misses=3))
-            args.resume=path;args.extend=16;args.wall_difficulty='hard';run(args)
-            extended=load_session(next(Path(directory).glob('*_extended_*.json')))
+            args.resume=path;args.wall_difficulty='hard';StopDisplay.limit=32;run(args)
+            extended=load_session(path)
             self.assertEqual(extended['wall_difficulty'],'medium')
             self.assertEqual(extended['wall_rules'],s['wall_rules'])
             self.assertEqual(extended['exposure_ms'],250)
             self.assertEqual(extended['trials'][:16],s['trials'])
+            self.assertEqual(len(extended['trials']),32)
+            self.assertIsNone(extended['trial_budget'])
 
     def test_side_selection_is_balanced_despite_unequal_frontier_sizes(self):
         s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
@@ -312,16 +320,42 @@ class WallBreakTests(unittest.TestCase):
             self.assertIn('Wall Break',report)
             self.assertIn('visible-board game',report)
 
-    def test_run_and_extend_keep_wall_mode_and_board(self):
+    def test_run_finishes_only_when_board_cleared(self):
         from visual_game import run
         from test_continuation import FakeDisplay
-        with TemporaryDirectory() as directory,patch('visual_game.Display',FakeDisplay),patch('builtins.print'):
+        class SmallDisplay(FakeDisplay):width,height=320,320
+        with TemporaryDirectory() as directory,patch('visual_game.Display',SmallDisplay),patch('builtins.print'),patch('start_menu.StartMenu.show',return_value=None):
             args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Wall',timeout=5,
-                 output=directory,sampling='wall_break',spacing=32,questions=16,skip_practice=True,exposure_ms=250,no_menu=True)
+                 output=directory,sampling='wall_break',spacing=32,questions=2,skip_practice=True,exposure_ms=250,no_menu=True)
             run(args);path=next(Path(directory).glob('*.json'));s=load_session(path)
-            self.assertEqual(len(board_state(s)[0]),9)
-            args.resume=path;args.extend=16;run(args)
-            extended=load_session(next(Path(directory).glob('*_extended_*.json')))
-            self.assertEqual(extended['sampling'],'wall_break')
-            self.assertEqual(extended['trials'][:16],s['trials'])
-            self.assertEqual(len(board_state(extended)[0]),17)
+            self.assertEqual(len(board_state(s)[0]),s['columns']*s['rows'])
+            self.assertEqual(len(s['trials']),2*(s['columns']*s['rows']-1))
+            self.assertIsNone(s['trial_budget'])
+            self.assertEqual(s['status'],'complete')
+
+    def test_old_budget_finished_board_can_continue(self):
+        from visual_game import run
+        from game_core import QuitGame,trial_budget
+        from test_continuation import FakeDisplay
+        from previous_runs import PreviousRuns
+        class StopDisplay(FakeDisplay):
+            def trial(self,*args):
+                if args[-1]>8:raise QuitGame
+                return super().trial(*args)
+        with TemporaryDirectory() as directory,patch('visual_game.Display',StopDisplay),patch('builtins.print'):
+            s=session();s.update(timeout_ms=5000,status='complete',trial_budget=2,practice_skipped=True)
+            answer(s,next_pair(s),True)
+            path=Path(directory)/'old.json';save_session(path,s)
+            menu=PreviousRuns(None,directory)
+            self.assertTrue(menu.availability(s,'continue')[0])
+            self.assertFalse(menu.availability(s,'extend')[0])
+            menu.activate('continue');self.assertEqual(menu.result['resume'],path)
+            args=SimpleNamespace(resume=path,windowed=True,output=directory,no_menu=True)
+            # Match the saved resolution for the fake display.
+            StopDisplay.width=s['width'];StopDisplay.height=s['height']
+            run(args);resumed=load_session(path)
+            self.assertEqual(len(resumed['trials']),8)
+            self.assertEqual(resumed['trials'][:2],s['trials'])
+            self.assertEqual(resumed['legacy_trial_budget'],2)
+            self.assertIsNone(trial_budget(resumed))
+            self.assertEqual(resumed['status'],'paused')

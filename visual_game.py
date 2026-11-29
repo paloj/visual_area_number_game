@@ -1,5 +1,6 @@
 """Run the revised visual-area game. The original numberadding.py is preserved."""
 import argparse
+from itertools import count
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +48,7 @@ class Display:
         self.timing_history_index=0
         self.wall_session=None
         self.wall_cache=None
+        self.wall_timer=None
         self.calibration_active=False
         self.intro_active=False
 
@@ -60,9 +62,8 @@ class Display:
         for event in events:
             if event.type==pg.KEYDOWN and event.key==pg.K_ESCAPE and (self.calibration_active or self.intro_active):
                 raise ReturnToMenu
-            if event.type == pg.QUIT or (event.type == pg.KEYDOWN and
-                                         event.key in (pg.K_ESCAPE, pg.K_q)):
-                raise QuitGame
+            if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key==pg.K_ESCAPE):
+                raise PauseGame
             if event.type == pg.KEYDOWN and event.key in (pg.K_p, pg.K_h):
                 raise PauseGame(open_report=event.key == pg.K_h)
             # Pause and retry instead of including time spent outside the game.
@@ -71,6 +72,10 @@ class Display:
             if event.type == getattr(pg,'WINDOWDISPLAYCHANGED',-1):
                 raise PauseGame
         return events
+
+    def choose_fine_calibration(self,duration,candidate,timing):
+        from calibration_ui import FineCalibrationMenu
+        return FineCalibrationMenu(self,duration,candidate,timing).show()
 
     def clear(self):
         self.screen.fill(rgb(self.advanced['background_hex']))
@@ -134,8 +139,8 @@ class Display:
             for event in self.pg.event.get():
                 if event.type==self.pg.KEYDOWN and event.key==self.pg.K_ESCAPE and (self.calibration_active or self.intro_active):
                     raise ReturnToMenu
-                if event.type==self.pg.QUIT or (event.type==self.pg.KEYDOWN and event.key in (self.pg.K_q,self.pg.K_ESCAPE)):
-                    raise QuitGame
+                if event.type==self.pg.QUIT or (event.type==self.pg.KEYDOWN and event.key==self.pg.K_ESCAPE):
+                    raise ReturnToMenu
             self.pg.display.flip();stamps.append(time.perf_counter())
         intervals=[(b-a)*1000 for a,b in zip(stamps[9:],stamps[10:])]
         self.timing={**metadata,**assess_refresh(intervals,metadata['refresh_hz'],
@@ -278,7 +283,7 @@ def practice(display, session, path):
         if len(rows) < PRACTICE_COUNT:
             display.message([f"Central practice: {duration} ms exposure",
                              "Keep looking at the center. Answer with 0-9. Z means zero.",
-                             "Space = couldn't tell. Esc = save and return to menu. Q = save and exit.",
+                             "Space = couldn't tell. Esc = save and return to menu. P = pause.",
                              "Press Space to begin."])
         while len(rows) < PRACTICE_COUNT:
             practice_index=sum(t['phase']=='practice' for t in session['trials'])
@@ -354,6 +359,12 @@ def _run_once(args):
     if session:
         from calibration import recover_timing_interruption
         recover_timing_interruption(session)
+        if session.get('sampling')=='wall_break':
+            from wall_break import board_complete
+            if session.get('trial_budget') is not None:
+                session.setdefault('legacy_trial_budget',session['trial_budget'])
+            session['trial_budget']=None
+            if session.get('status')=='complete' and not board_complete(session):session['status']='paused'
         if session.get('sampling')=='wall_break' and session.get('wall_break_version',1)<2:
             session['wall_break_version']=2
             session['wall_undo_after_answers']=len(measured_trials(session))
@@ -365,9 +376,12 @@ def _run_once(args):
                 after_measured_answers=len(measured_trials(session)),reason='Reduce predictable regional and local clustering'))
             session['adaptive_version']=8
     display = None
+    wall_timer=None
     return_to_menu=False
     path = Path(args.resume) if args.resume else None
     if args.resume and getattr(args,'extend',0):
+        if session.get('sampling')=='wall_break':
+            raise ValueError('Wall Break has no question limit. Use Continue instead of Extend.')
         if session.get('sampling') not in ('adaptive','whole_screen','wall_break') or not measured_trials(session):
             raise ValueError('Extension requires an adaptive, whole-screen, or Wall Break run with measured answers')
         session['extended_from']=str(Path(args.resume).resolve())
@@ -465,14 +479,21 @@ def _run_once(args):
                 session.update(wall_break_version=4,wall_undo_after_answers=0,
                                wall_revival_after_answers=0,wall_difficulty=difficulty,
                                wall_rules=DIFFICULTIES[difficulty].copy())
+                session['trial_budget']=None
             safe_name = re.sub(r'[^A-Za-z0-9_-]', '_', args.name)[:60] or "player"
             if args.sampling=='wall_break':safe_name+='_wall_break'
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
             save_session(path, session)
         from pause_menu import pause_session
+        if session.get('sampling')=='wall_break':
+            from wall_timer import WallPlayTimer
+            wall_timer=WallPlayTimer(session)
+            display.wall_timer=wall_timer
         def on_pause(open_report=False):
+            resume_timer=wall_timer.pause('heatmap' if open_report else 'pause_menu') if wall_timer else False
             pause_session(display,session,path,open_report)
             record_display_check(display,session,path)
+            if resume_timer:wall_timer.start()
         display.on_pause=on_pause
         display.calibration_active=session.get('exposure_ms') is None
         display.intro_active=True
@@ -488,6 +509,11 @@ def _run_once(args):
                 raise ValueError('Exposures below 150 ms require stable refresh synchronization. Use a longer exposure or fix display timing.')
             session['exposure_plan']=plan
             save_session(path,session)
+        if session.get('sampling')=='wall_break':
+            from wall_break import board_complete
+            if board_complete(session):
+                session['status']='complete';save_session(path,session)
+                return 'main_menu'
         if len(measured_trials(session)) == trial_budget(session) or session["status"] == "no_peripheral_success":
             print("Session already ended:", write_heatmap(path, session))
             return
@@ -498,7 +524,7 @@ def _run_once(args):
                          ("Z means zero (Z+4 = 4). Answers are 1-9; there are no Z+Z questions."
                           if session.get('question_pool') in ('balanced_z_v1','answer_balanced_z_v2') else
                           "Z represents zero. Use the normal number keys to answer."),
-                         "P pauses. H opens your heatmap. Esc returns to the menu; Q saves and exits.",
+                         "P pauses. H opens your heatmap. Esc returns to the menu here, or pauses during play.",
                          "Switching away from the game pauses it automatically.",
                          "Use the same screen, seating distance and posture when resuming.",
                          "Press Space to continue."])
@@ -524,22 +550,28 @@ def _run_once(args):
         display.message([f'Requested exposure: {session["exposure_ms"]:.2f} ms. Planned: {session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms.',
                          description,
                          *(['Cracks accumulate. Center misses restore the latest break. Red = misses.'] if wall else []),
+                         'Clear the whole board to finish. No question limit; pause and continue anytime.' if wall else
                          f'Up to {trial_budget(session)} measured questions; save and stop whenever needed.',
                          "Questions alternate center, then peripheral. Breaks every 48 questions.",
                          "Press Space to begin or resume. Esc returns to the main menu."])
         display.intro_active=False
+        if wall_timer:wall_timer.start()
         start = len(measured_trials(session))
         no_success = False
-        for index in range(start, trial_budget(session)):
+        for index in (count(start) if wall else range(start, trial_budget(session))):
             if index > start and index % 48 == 0:
+                if wall_timer:
+                    wall_timer.pause('scheduled_break')
+                    save_session(path,session)
                 write_heatmap(path, session)
                 recent_center = [r for r in measured_trials(session)[-48:] if r["kind"] == "center"]
                 acc = sum(r["correct"] for r in recent_center) / len(recent_center)
-                display.message([f'Break: {index}/{trial_budget(session)} questions recorded.',
+                display.message([f'Break: {index} questions recorded.' if wall else f'Break: {index}/{trial_budget(session)} questions recorded.',
                                  f'Recent center accuracy: {acc:.0%}.',
                                  "Consider a longer break if keeping focus is difficult." if acc < .8 else "Rest your eyes before continuing.",
                                  "Progress and a partial heatmap are saved.",
-                                 "Press Space when ready, or Q to save and exit."])
+                                 "Press Space when ready, or P for the pause menu."])
+                if wall_timer:wall_timer.start()
             if (adaptive or wall) and index == len(session["schedule"]):
                 if wall:
                     from wall_break import next_pair
@@ -558,8 +590,15 @@ def _run_once(args):
                 annotate_result(session,row)
             session["trials"].append(row)
             if wall:repair_pending_target(session)
+            finished=wall and row['kind']=='peripheral' and row['correct'] and board_complete(session)
+            if finished:session['status']='complete'
+            if wall_timer:
+                if finished:wall_timer.stop()
+                else:wall_timer.checkpoint()
             save_session(path, session)
             if wall and hasattr(display,'wall_feedback'):display.wall_feedback(row)
+            if finished:break
+        if wall_timer:wall_timer.stop()
         session["status"] = "no_peripheral_success" if no_success else "complete"
         save_session(path, session)
         write_heatmap(path, session)
@@ -569,15 +608,22 @@ def _run_once(args):
                              "Try a new session with closer spacing or a different exposure setup.",
                              "Press Space to exit."])
         else:
-            display.message(["Session complete. Results and heatmap saved.",
-                             "Press Space to exit."])
+            from wall_timer import play_stats_text
+            display.message(["Board cleared! Results and heatmap saved." if wall else "Session complete. Results and heatmap saved.",
+                             *([play_stats_text(session)] if wall else []),
+                             "Press Space to return to the main menu." if wall else "Press Space to exit."])
+            if wall:return_to_menu=True
     except QuitGame as error:
+        if wall_timer:wall_timer.stop()
         return_to_menu=isinstance(error,ReturnToMenu)
         if session and path:
             if session["status"] not in ("complete", "practice_incomplete", "no_peripheral_success"):
                 session["status"] = "paused"
             save_session(path, session)
     finally:
+        if wall_timer:
+            wall_timer.stop()
+            if session and path:save_session(path,session)
         if display:
             display.close()
         if session and path and path.exists():
@@ -628,7 +674,7 @@ def main():
         parser.error("--grid must be odd and at least 3; --repeats must be positive")
     if not args.resume and args.sampling == "adaptive" and (args.repeats < 3 or args.spacing < 1):
         parser.error("Adaptive sampling requires --repeats of at least 3 and positive --spacing")
-    if args.questions < 2 or args.questions % 2:
+    if args.sampling!='wall_break' and (args.questions < 2 or args.questions % 2):
         parser.error("--questions must be a positive even number")
     if not 2 <= args.timeout <= 60:
         parser.error("--timeout must be between 2 and 60 seconds")

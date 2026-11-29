@@ -159,6 +159,9 @@ what changed, what was measured reliably, and which regions need more evidence.
 - [ ] Polish Wall Break feedback, transitions, sound, progress, and personal records.
 - [ ] Keep decorative feedback outside measured exposure periods in benchmark mode.
 - [ ] Offer local challenges and short practice sessions without requiring an account.
+- [ ] Explore an optional limited-question Wall Break challenge with its own rules,
+  records, and shared preset identity. Standard Wall Break remains unlimited and
+  finishes only when the board is cleared, supporting save/continue across sessions.
 - [ ] Improve keyboard navigation, input remapping, readable UI scaling, and
   color-accessible result palettes. Record any stimulus changes affecting comparison.
 - [ ] Test the experience with FPS and RTS players: comprehension, enjoyment,

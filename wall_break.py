@@ -92,6 +92,11 @@ def board_state(session):
     return board_details(session)[:3]
 
 
+def board_complete(session):
+    columns,rows=layout(session)
+    return len(board_state(session)[0])==columns*rows
+
+
 def annotate_result(session,row):
     if row['kind']=='peripheral' and row['correct']:
         cleared,_,_,_,_,damage=board_details(session,include_damage=True)
@@ -186,22 +191,26 @@ def next_pair(session):
     return adaptive_targets(session,chosen,'wall_break',rng,count)
 
 
-def draw_cracks(pg,surface,box,hits,color=(205,226,230)):
+def draw_cracks(pg,surface,box,hits,color=(86,97,107),opacity=100):
+    if opacity<=0 or hits<=0:return
+    overlay=pg.Surface(box.size,pg.SRCALPHA)
     # Fixed geometry avoids visual flicker and random-number consumption.
     paths=[[(.15,.08),(.38,.30),(.30,.48),(.53,.62)],
            [(.53,.62),(.70,.48),(.86,.55),(.96,.40)],
            [(.30,.48),(.14,.62),(.22,.82),(.08,.94)],
            [(.53,.62),(.61,.78),(.51,.91),(.62,.98)]]
     for path in paths[:hits]:
-        points=[(round(box.x+x*box.width),round(box.y+y*box.height)) for x,y in path]
-        pg.draw.lines(surface,(9,14,20),False,points,4)
-        pg.draw.lines(surface,color,False,points,2)
+        points=[(round(x*box.width),round(y*box.height)) for x,y in path]
+        pg.draw.lines(overlay,(9,14,20,255),False,points,4)
+        pg.draw.lines(overlay,(*color,255),False,points,2)
+    overlay.set_alpha(round(255*opacity/100))
+    surface.blit(overlay,box.topleft)
 
 
 def draw_board(display,session):
     pg=display.pg;columns,rows=layout(session);step=session['spacing']
     crack_color=rgb(display.advanced['wall_crack_hex'])
-    cleared,frontier,attempts,_,mistakes,damage=board_details(session,include_damage=True)
+    cleared,frontier,_,_,mistakes,damage=board_details(session,include_damage=True)
     for cell in range(columns*rows):
         if cell in cleared:continue
         r,c=divmod(cell,columns)
@@ -209,8 +218,4 @@ def draw_board(display,session):
         fill,border=square_colors(mistakes.get(cell,0),cell in frontier)
         pg.draw.rect(display.screen,fill,box,border_radius=3)
         pg.draw.rect(display.screen,border,box,1,border_radius=3)
-        if damage.get(cell,0):draw_cracks(pg,display.screen,box,damage[cell],crack_color)
-    total=columns*rows-1;score=len(cleared)-1
-    label=f'WALL BREAK / {session.get("wall_difficulty","easy").upper()}   {score}/{total} cleared ({score/total:.0%})   {attempts} attempts   P: pause'
-    surface=display.ui_font.render(label,True,(210,226,235))
-    display.screen.blit(surface,surface.get_rect(midtop=(display.width//2,8)))
+        if damage.get(cell,0):draw_cracks(pg,display.screen,box,damage[cell],crack_color,display.advanced.get('wall_crack_opacity',100))

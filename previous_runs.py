@@ -1,7 +1,7 @@
 """Select a saved run without command-line arguments."""
 from datetime import datetime
 from pathlib import Path
-from game_core import load_session, measured_trials, trial_budget
+from game_core import load_session, measured_trials, trial_budget, progress_text
 
 
 def saved_runs(directory):
@@ -37,11 +37,14 @@ class PreviousRuns:
             return
         path,s=self.runs[self.selected]
         if action=='continue':
-            from calibration import timing_interrupted
-            if not timing_interrupted(s) and (len(measured_trials(s))>=trial_budget(s) or s['status'] in ('complete','no_peripheral_success','practice_incomplete')):
-                self.error='This run has ended. Choose Extend or Fill gaps.'
+            available,reason=self.availability(s,action)
+            if not available:
+                self.error=reason
             else:
                 self.result=dict(resume=path,extend=0,fill_gaps=None)
+            return
+        if s.get('sampling')=='wall_break':
+            self.error='Wall Break has no question limit. Choose Continue for an unfinished board.'
             return
         if not self.extra.isdigit() or int(self.extra)<2 or int(self.extra)%2:
             self.error='Additional questions must be an even number, at least 2.'
@@ -72,11 +75,22 @@ class PreviousRuns:
     @staticmethod
     def status_name(session):
         status=session.get('status')
+        if session.get('sampling')=='wall_break' and status=='complete':
+            from wall_break import board_complete
+            return 'Board cleared' if board_complete(session) else 'Ready to continue'
         return {'paused':'Paused','complete':'Complete','practice_incomplete':'Calibration incomplete',
                 'no_peripheral_success':'No peripheral success','measurement':'In progress',
                 'practice':'Calibration in progress'}.get(status,status or 'Unknown')
 
     def availability(self,session,action):
+        if session.get('sampling')=='wall_break':
+            from wall_break import board_complete
+            from calibration import timing_interrupted
+            if action!='continue':return False,'Wall Break has no limit. Use Continue.'
+            if board_complete(session):return False,'This board is already cleared. Start a new run.'
+            if session.get('status')=='practice_incomplete' and not timing_interrupted(session):
+                return False,'Calibration did not finish successfully. Start a new run.'
+            return True,''
         if action=='continue':
             from calibration import timing_interrupted
             available=timing_interrupted(session) or (
@@ -110,19 +124,27 @@ class PreviousRuns:
             except OSError:
                 pass
             summary=(f'{s.get("player","player")} — {self.mode_name(s)} — '
-                     f'{len(measured_trials(s))}/{trial_budget(s)} measured answers')
+                     f'{progress_text(s)}')
             detail=(f'{self.status_name(s)} | {self.exposure_name(s)} | {updated} | '
                     f'{path.name}')
+            if s.get('sampling')=='wall_break' and 'wall_active_play_seconds' in s:
+                from wall_timer import play_stats_text
+                detail=f'{self.status_name(s)} | {play_stats_text(s)} | {self.exposure_name(s)}'
             label(summary[:76],left+12,y+6)
             label(detail[:88],left+12,y+28,(160,178,200))
         if not self.runs:
             label('No saved sessions yet.',left,top+100)
-        label('Additional measured questions for a copy (includes center trials)',left,top+430)
-        self.amount=pg.Rect(left,top+460,820,40)
-        pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=5)
-        label(self.extra,left+12,top+470)
-        self.actions={}
         selected_session=self.runs[self.selected][1] if self.runs else {}
+        wall=selected_session.get('sampling')=='wall_break'
+        self.amount=pg.Rect(left,top+460,820,0 if wall else 40)
+        if wall:
+            self.editing=False
+            label('No question limit. Continue until the board is cleared.',left,top+430)
+        else:
+            label('Additional measured questions for a copy (includes center trials)',left,top+430)
+            pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=5)
+            label(self.extra,left+12,top+470)
+        self.actions={}
         unavailable_reason=''
         for i,(key,title,subtitle) in enumerate((
             ('continue','Continue','Finish this exact run'),

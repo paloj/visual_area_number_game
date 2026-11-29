@@ -146,7 +146,13 @@ def layout(session):
 
 
 def trial_budget(session):
+    if session.get('sampling')=='wall_break':return None
     return session.get("trial_budget", len(session["schedule"]))
+
+
+def progress_text(session):
+    n=len(measured_trials(session));budget=trial_budget(session)
+    return f'{n} questions recorded' if budget is None else f'{n} / {budget} measured answers'
 
 
 def adaptive_layout(width, height, text_width, text_height, spacing):
@@ -538,7 +544,7 @@ def write_heatmap(path, session):
     if wall:
         from wall_break import board_state
         cleared,_,_=board_state(session)
-        status='Board cleared' if len(cleared)==columns*rows else 'Budget finished' if complete else 'Partial game'
+        status='Board cleared' if len(cleared)==columns*rows else 'Partial game'
     if session.get("status") == "no_peripheral_success":
         status = "Partial - no nearby successes"
     title = html.escape(str(session["player"]))
@@ -548,7 +554,7 @@ def write_heatmap(path, session):
              f'<rect width="1800" height="{canvas_height}" fill="#101827"/>',
              '<g font-family="Arial,sans-serif" fill="#edf2fa">',
              f'<text x="28" y="36" font-size="24">{title} — {status} results</text>',
-             f'<text x="28" y="65" font-size="15">{n} / {trial_budget(session)} question budget · requested exposure {exposure or "not selected"} ms</text>']
+             f'<text x="28" y="65" font-size="15">{progress_text(session)} · requested exposure {exposure or "not selected"} ms</text>']
     flagged=sum(r.get('timing_reliable') is False for r in measured_trials(session))
     unknown=sum('timing_reliable' not in r for r in measured_trials(session))
     timing=session.get('display_settings',{})
@@ -625,6 +631,8 @@ def write_heatmap(path, session):
             cleared,_,attempts=board_state(session)
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Wall Break: {len(cleared)-1}/{columns*rows-1} squares cleared in {attempts} peripheral attempts.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Visible-board game results; not directly comparable to hidden-grid tests. No probes beyond uncleared walls.</text>')
+            from wall_timer import play_stats_text
+            parts.append(f'<text x="530" y="{bottom+245}" font-size="15">{html.escape(play_stats_text(session))}</text>')
         elif session.get("adaptive_version", 1) >= 8:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Recent-region balancing and local spacing reduce predictable clusters; task order is randomized.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Regional rechecks preserve uncertainty outside the active frontier. Gaze is not verified.</text>')

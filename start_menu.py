@@ -39,6 +39,9 @@ class StartMenu:
               ('questions', 'Question budget (including center trials)'),
               ('spacing', 'Distance between neighboring locations (pixels)')]
 
+    def visible_fields(self):
+        return [(key,title) for key,title in self.fields if self.mode!='wall_break' or key!='questions']
+
     def __init__(self, display, args):
         self.display, self.args = display, args
         self.preferences_path=getattr(args,'preferences_path',None)
@@ -181,10 +184,12 @@ class StartMenu:
         label('Settings',self.advanced_button.x+12,top+228)
         label('3  Run details',left,top+273,(160,178,200))
         titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
-        for i,(key,title) in enumerate(self.fields):
+        self.boxes={}
+        if wall and self.active=='questions':self.active='spacing'
+        for i,(key,title) in enumerate(self.visible_fields()):
             y = top+300+(i//2)*78
             x = left+(i%2)*((width+20)//2)
-            label(titles[i], x, y)
+            label(titles[[key for key,_ in self.fields].index(key)], x, y)
             box = pg.Rect(x, y+27, (width-20)//2, 40)
             self.boxes[key] = box
             pg.draw.rect(d.screen, (29,42,60), box, border_radius=5)
@@ -200,7 +205,7 @@ class StartMenu:
             preview=('Enter a valid even question budget to preview coverage.','')
         if wall:
             preview=(f'{self.wall_difficulty.title()}: '+rule_summary(self.wall_difficulty),
-                     'Cracks accumulate. Center misses restore the latest break. Exposure is separate.')
+                     'No question limit. Clear the board to finish; pause and continue anytime.')
         label('REVIEW',left,top+496,(160,178,200))
         for i,line in enumerate(preview):label(line,left,top+524+i*26,(160,210,200))
         if self.error:
@@ -225,7 +230,8 @@ class StartMenu:
                 if count<2 or count%2:raise ValueError('Additional questions must be even and at least 2.')
                 self.open_history(count)
                 return
-            settings = validate_settings(self.values,self.skip_practice,self.args.timeout*1000,
+            values={**self.values,'questions':'2'} if self.mode=='wall_break' else self.values
+            settings = validate_settings(values,self.skip_practice,self.args.timeout*1000,
                                             self.display.width,self.display.height,
                                             self.text_size,self.mode == 'adaptive')
             if self.mode=='whole_screen':
@@ -235,7 +241,9 @@ class StartMenu:
                 if settings['spacing']<1:raise ValueError('Square size must be positive.')
                 board_layout(self.display.width,self.display.height,*self.text_size,settings['spacing'])
             settings.update(sampling=self.mode,sampling_preference=self.preference,expansion_pace=self.pace,advanced=self.advanced.copy())
-            if self.mode=='wall_break':settings['wall_difficulty']=self.wall_difficulty
+            if self.mode=='wall_break':
+                settings['wall_difficulty']=self.wall_difficulty
+                settings.pop('questions',None)
             save_preferences(self.preferences_path,settings['name'],self.advanced)
             self.result=settings
         except ValueError as error:
@@ -302,12 +310,14 @@ class StartMenu:
             if event.key in (pg.K_RETURN, pg.K_KP_ENTER):
                 self.submit()
             elif event.key == pg.K_TAB:
-                keys = [key for key,_ in self.fields]
+                keys = [key for key,_ in self.visible_fields()]
+                if self.active not in keys:self.active=keys[0]
                 direction = -1 if getattr(event,'mod',0) & pg.KMOD_SHIFT else 1
                 self.active = keys[(keys.index(self.active)+direction)%len(keys)]
                 self.replace = True
             elif event.key in (pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):
-                keys=[key for key,_ in self.fields]
+                keys=[key for key,_ in self.visible_fields()]
+                if self.active not in keys:self.active=keys[0]
                 index=keys.index(self.active)
                 if event.key==pg.K_UP: index=(index-2)%len(keys)
                 elif event.key==pg.K_DOWN: index=(index+2)%len(keys)

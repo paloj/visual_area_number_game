@@ -29,7 +29,7 @@ To choose a specific source or budget:
 toggle **Skip practice**, and enter a fixed exposure in milliseconds. You can also
 set the question budget and distance between neighboring locations. Click **Start
 game** to begin. Click a field to replace its value; Tab switches fields and Enter
-starts. Esc exits without creating a session.
+starts. Esc returns from setup to the main menu without creating a session.
 
 **Advanced settings** opens a separate panel with Apply, Cancel, and Defaults:
 
@@ -38,13 +38,21 @@ starts. Esc exits without creating a session.
 - Minimum calibration frames (default 2; 1-10). At 100 Hz, two frames are 20 ms;
   at 60 Hz, two frames are about 33.33 ms. The millisecond floor also applies.
 - Calibration distance from fixation and question font size.
-- Background, question text, and fixation colors as six-digit hex values, with
+- Background, question text, fixation, and Wall Break crack colors as six-digit hex values, with
   or without `#`. A preview is shown. Invisible same-color combinations are rejected.
+- Wall Break crack opacity from 0% (hidden) to 100% (solid), applied to both the
+  crack and its outline. The default crack color is dark gray (`#56616B`); existing
+  saved color choices remain intact. The preview draws cracks behind the question.
 - Optional viewing distance and physical screen width in centimeters. These are
   saved notes, not an automatic visual-angle conversion.
 
 All applied settings are stored in the session JSON; resumed and extended runs
 use their saved settings. Advanced settings affect new runs, not a selected old map.
+Player name and applied advanced settings, including viewing distance and monitor
+width, are remembered in `player_settings.json` inside the chosen saves directory.
+They are restored when opening the start menu on the next launch. Canceling the
+advanced panel discards its edits; applying it or leaving setup saves the accepted
+preferences. Preferences are separate from saved test results.
 Colors apply to the test stimuli; menus and report color scales keep their own colors.
 
 ## Refresh timing and trial quality
@@ -102,7 +110,7 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   Medium requires 2 correct and revives every 3 misses; Hard requires 5 correct
   and revives on every miss. Correct answers accumulate, not necessarily in a row.
   Cracks show accumulated progress and deepen with each hit before the square breaks.
-  Difficulty is saved with the run and shown in history, the HUD, and heatmap titles.
+  Difficulty is saved with the run and shown in history, the pause menu, and heatmap titles.
   Continuing or extending a run keeps its difficulty; older runs default to Easy.
   Difficulty changes board rules only, independently of calibrated or manual exposure.
   Questions alternate center/peripheral, selecting only unbroken squares touching
@@ -126,11 +134,30 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   Center penalties do not add peripheral misses. Continuing an older Wall Break
   run enables penalties for future answers only; historical center misses are not
   applied retroactively.
-  The board and HUD show cleared squares, percentage, and peripheral attempts.
-  The run ends when the board is cleared or the question budget is used. Failed
+  The play screen shows only the board, fixation, questions, and gameplay feedback.
+  Open the pause menu to see cleared squares, percentage, and peripheral attempts.
+  Standard Wall Break has no question budget: the run ends only when the board is
+  fully cleared. Its setup hides the question-budget field. Pause, save, and use
+  **Previous runs > Continue** across as many sessions as needed; no extension is
+  required. Older runs stopped by a question budget can also be continued, keeping
+  their answers, difficulty, cracks, and board progress. A fully cleared board is
+  finished and cannot be continued. Failed
   squares can be retried beyond the test mode's per-location repeat cap.
   Square spacing automatically grows to fit the question text (at least 48 px).
   Calibration, if enabled, runs before the board appears. Exposure stays fixed.
+  **Play time and pauses:** the pause menu, saved-run list, completion
+  screen, and heatmap show accumulated active play time and pause count. Timing
+  starts after the run instructions, includes fixation, questions, responses, and
+  ordinary between-question feedback, and freezes when the final square clears.
+  Pause-menu time, heatmap viewing, automatic rest breaks, calibration, instructions,
+  refresh checks during a pause, and time between launches are excluded. Manual
+  pauses, focus-loss pauses, heatmap pauses, and scheduled rest breaks each count
+  once; opening the pause menu during an existing rest break does not count twice.
+  Time and pauses are recorded in the background without statistics on the play screen.
+  Time and pause count are saved with completed answers and when pausing or leaving.
+  Older runs without timing data start tracking on continuation and are explicitly
+  labeled **since update**; their earlier play time and unrecorded pauses are not
+  reconstructed or presented as a complete clearing time.
   P/H and saving work normally; Previous runs supports Continue and Extend, but
   Fill gaps does not apply. Saves are labeled `wall_break` and reports identify
   visible-board game results, which should not be directly compared with hidden-grid
@@ -289,6 +316,14 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    to a test at 200 ms. Midpoints are frame-aligned when synchronization is available;
    refinement stops within 25 ms or two frames, whichever is larger. This avoids
    choosing an overly easy duration solely because of a coarse calibration step.
+   After confirmation, new runs offer **Use this exposure** or **Fine-tune exposure**.
+   Fine tuning adds peripheral calibration blocks and a final confirmation, narrowing
+   the passing/failing bracket to **5 ms or one display frame**, whichever is larger.
+   It is optional and requires verified refresh synchronization and an available
+   finer step above the calibration floor. Candidates always use whole display
+   frames; requesting finer calibration does not promise physical 5 ms increments.
+   The choice screen shows the next duration and frame interval. Esc saves the
+   pending choice or current calibration block for continuation from Previous runs.
    Completed calibrations and their measured runs keep their existing exposure.
    If 1000 ms cannot pass, save calibration without starting measurement.
    Keep looking at the center throughout; do not track the peripheral flashes.
@@ -360,16 +395,19 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 - **Esc on pre-game intro screens:** return to the main menu, including when practice
   is skipped. The unstarted run is saved without adding answers.
 - **Esc during calibration:** save completed calibration answers and return directly
-  to the main menu, including from calibration instructions or its pause screen.
-  Continue the saved run later through Previous runs. Q still exits the application.
+  to the main menu, including from calibration instructions. On the pause screen,
+  Esc resumes. Continue the saved run later through Previous runs.
 - **Return to main menu:** on the pause screen, click **Save and return to main
   menu** or press **M**. The current run is saved for Previous runs > Continue;
   an interrupted question is not counted. This also works during calibration and
-  Wall Break. Q / Esc still saves and exits the application.
+  Wall Break. Quitting is available from the pause menu or main menu.
 - **H:** pause, generate the current heatmap, and open it in your browser.
 - The pause screen has clickable **Continue**, **Generate and open heatmap**, and
   **Save and exit** buttons. P, Space, or Enter continues. H generates a report.
-- **Q / Escape / close window:** save and exit. Losing focus now **pauses** the game.
+- **Esc during play / close window:** open the pause menu. During the display timing
+  check, Esc or closing the window returns to the main menu. Losing focus pauses play.
+- **Q during play, instructions, or calibration:** no quit action. On the pause
+  screen, Q selects **Save and exit**; the main menu also provides **Exit**.
 - Pausing saves all completed answers. The interrupted question is not counted and
   restarts with a fresh fixation interval and timer on Continue. It may have been
   seen already; pauses are logged with timestamps and the completed-trial count.

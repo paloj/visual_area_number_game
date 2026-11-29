@@ -7,6 +7,59 @@ from types import SimpleNamespace
 
 
 class DisplayTests(unittest.TestCase):
+    def test_menu_remembers_player_and_physical_settings(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from start_menu import StartMenu
+        with TemporaryDirectory() as directory:
+            args=SimpleNamespace(name='player',exposure_ms=200,questions=40,spacing=32,
+                skip_practice=True,timeout=5,sampling='wall_break',preferences_path=Path(directory)/'player_settings.json')
+            first=StartMenu(self.display,args)
+            first.values['name']='Janne'
+            first.advanced.update(viewing_distance_cm=65,monitor_width_cm=60,wall_crack_opacity=30)
+            first.submit()
+            reopened=StartMenu(self.display,args)
+            self.assertEqual(reopened.values['name'],'Janne')
+            self.assertEqual(reopened.advanced['viewing_distance_cm'],65)
+            self.assertEqual(reopened.advanced['monitor_width_cm'],60)
+            self.assertEqual(reopened.advanced['wall_crack_opacity'],30)
+
+    def test_crack_opacity_blends_and_validates(self):
+        from wall_break import draw_cracks
+        from advanced_settings import validate,DEFAULTS
+        pg=self.display.pg
+        base=pg.Surface((64,64));base.fill((24,37,49))
+        original=pg.image.tostring(base,'RGB');differences=[]
+        for opacity in (0,35,100):
+            surface=base.copy()
+            draw_cracks(pg,surface,pg.Rect(0,0,64,64),4,(205,226,230),opacity)
+            rendered=pg.image.tostring(surface,'RGB')
+            differences.append(sum(abs(a-b) for a,b in zip(original,rendered)))
+            self.assertEqual(validate({'wall_crack_opacity':opacity})['wall_crack_opacity'],opacity)
+        self.assertEqual(differences[0],0)
+        self.assertTrue(0<differences[1]<differences[2])
+        self.assertEqual(DEFAULTS['wall_crack_hex'],'#56616B')
+        for invalid in (-1,101,'no'):
+            with self.assertRaises(ValueError):validate({'wall_crack_opacity':invalid})
+
+    def test_fine_calibration_menu_optional_choice_and_escape(self):
+        from calibration_ui import FineCalibrationMenu
+        from game_core import ReturnToMenu
+        pg=self.display.pg
+        menu=FineCalibrationMenu(self.display,200,190,dict(frame_ms=5))
+        menu.draw()
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RIGHT))
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertTrue(menu.result)
+        unavailable=FineCalibrationMenu(self.display,200,None,{})
+        unavailable.draw()
+        unavailable.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RIGHT))
+        unavailable.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertFalse(unavailable.result)
+        self.display.calibration_active=True
+        pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
+        with self.assertRaises(ReturnToMenu):FineCalibrationMenu(self.display,200,190,dict(frame_ms=5)).show()
+
     @classmethod
     def setUpClass(cls):
         os.environ['SDL_VIDEODRIVER'] = 'dummy'
@@ -74,15 +127,39 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(row['response'],0)
         self.assertTrue(row['correct'])
 
-    def test_quit_interrupts_trial(self):
-        from visual_game import QuitGame
+    def test_escape_pauses_trial(self):
+        from game_core import PauseGame
         self.display.pg.event.post(self.display.pg.event.Event(
             self.display.pg.KEYDOWN, key=self.display.pg.K_ESCAPE))
-        with self.assertRaises(QuitGame):
+        with self.assertRaises(PauseGame):
             self.display.release_keys()
 
+    def test_q_does_not_exit_game_but_pause_menu_can_exit(self):
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg
+        for calibration,intro in ((False,False),(True,False),(False,True)):
+            d.calibration_active=calibration;d.intro_active=intro
+            pg.event.clear();pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_q))
+            d.events()
+        menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_q))
+        self.assertEqual(menu.action,'quit')
+
+    def test_window_close_opens_pause_and_timing_check_cannot_quit(self):
+        from game_core import PauseGame,ReturnToMenu
+        d=self.display;pg=d.pg
+        pg.event.clear();pg.event.post(pg.event.Event(pg.QUIT))
+        with self.assertRaises(PauseGame):d.events()
+        metadata=dict(refresh_hz=60,renderer_vsync=False)
+        with patch('visual_game.display_metadata',return_value=metadata):
+            pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_q))
+            d.check_timing()
+            for event in (pg.event.Event(pg.QUIT),pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE)):
+                pg.event.post(event)
+                with self.assertRaises(ReturnToMenu):d.check_timing()
+
     def test_escape_during_calibration_returns_to_menu_including_pause(self):
-        from game_core import ReturnToMenu,QuitGame
+        from game_core import ReturnToMenu,PauseGame
         from pause_menu import PauseMenu
         d=self.display;pg=d.pg;d.calibration_active=True
         pg.event.clear();pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
@@ -92,7 +169,7 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(menu.action,'resume')
         d.calibration_active=False
         pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
-        with self.assertRaises(QuitGame) as caught:d.events()
+        with self.assertRaises(PauseGame) as caught:d.events()
         self.assertNotIsInstance(caught.exception,ReturnToMenu)
 
     def test_escape_on_intro_returns_to_menu_without_calibration(self):
@@ -253,8 +330,14 @@ class DisplayTests(unittest.TestCase):
         args=SimpleNamespace(name='player',exposure_ms=250,questions=40,spacing=32,
                              skip_practice=True,timeout=5,sampling='wall_break')
         menu=StartMenu(d,args)
+        menu.values['questions']='not a budget'
+        menu.active='questions'
         for difficulty in ('easy','medium','hard','easy'):
             menu.draw();menu.submit()
+            self.assertNotIn('questions',menu.boxes)
+            self.assertNotIn('questions',dict(menu.visible_fields()))
+            self.assertNotIn('questions',menu.result)
+            self.assertNotEqual(menu.active,'questions')
             self.assertEqual(menu.result['wall_difficulty'],difficulty)
             self.assertEqual(menu.result['exposure_ms'],250)
             menu.result=None

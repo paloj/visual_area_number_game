@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import webbrowser
 
-from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu
+from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
 
 
 class PauseMenu:
@@ -30,9 +30,19 @@ class PauseMenu:
         left, top = (d.width-760)//2, (d.height-475)//2
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
-        label('PAUSED',top)
-        label(f'{len(measured_trials(self.session))} / {trial_budget(self.session)} measured answers — safely saved',top+40)
-        label('An interrupted question restarts when you continue.',top+77,(160,178,200))
+        wall=self.session.get('sampling')=='wall_break'
+        label('PAUSED — WALL BREAK / '+self.session.get('wall_difficulty','easy').upper() if wall else 'PAUSED',top)
+        if wall:
+            from wall_break import board_state
+            from game_core import layout
+            cleared,_,attempts=board_state(self.session)
+            columns,rows=layout(self.session);total=columns*rows-1;score=len(cleared)-1
+            label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} peripheral attempts',top+40)
+        else:
+            label(progress_text(self.session)+' — safely saved',top+40)
+        from wall_timer import play_stats_text
+        label(play_stats_text(self.session) if wall else
+              'An interrupted question restarts when you continue.',top+77,(160,178,200))
         for i,(action,title) in enumerate((('resume','Continue  [P / Space / Esc]'),
                                          ('heatmap','View heatmap  [H]'),
                                          ('menu','Return to main menu  [M]'),
