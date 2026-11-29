@@ -31,13 +31,12 @@ class PauseMenu:
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
         label('PAUSED',top)
-        label(f'{len(measured_trials(self.session))} / {trial_budget(self.session)} measured answers saved',top+40)
+        label(f'{len(measured_trials(self.session))} / {trial_budget(self.session)} measured answers — safely saved',top+40)
         label('An interrupted question restarts when you continue.',top+77,(160,178,200))
-        calibrating=getattr(d,'calibration_active',False) or getattr(d,'intro_active',False)
-        for i,(action,title) in enumerate((('resume','Continue  [P / Space]'),
-                                         ('heatmap','Generate and open heatmap  [H]'),
-                                         ('menu','Save and return to main menu  [M / Esc]' if calibrating else 'Save and return to main menu  [M]'),
-                                         ('quit','Save and exit  [Q]' if calibrating else 'Save and exit  [Q / Esc]'))):
+        for i,(action,title) in enumerate((('resume','Continue  [P / Space / Esc]'),
+                                         ('heatmap','View heatmap  [H]'),
+                                         ('menu','Return to main menu  [M]'),
+                                         ('quit','Save and exit  [Q]'))):
             box = pg.Rect(left,top+125+i*65,760,50)
             self.buttons[action] = box
             pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=6)
@@ -58,9 +57,9 @@ class PauseMenu:
                 action = 'heatmap'
             elif event.key == pg.K_m:
                 action = 'menu'
-            elif event.key==pg.K_ESCAPE and (getattr(self.display,'calibration_active',False) or getattr(self.display,'intro_active',False)):
-                action='menu'
-            elif event.key in (pg.K_q,pg.K_ESCAPE):
+            elif event.key==pg.K_ESCAPE:
+                action='resume'
+            elif event.key==pg.K_q:
                 action = 'quit'
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
             action = next((a for a,b in self.buttons.items() if b.collidepoint(event.pos)),None)

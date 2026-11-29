@@ -104,6 +104,23 @@ class WallBreakTests(unittest.TestCase):
             self.assertEqual(board_state(s)[1],initial)
         self.assertEqual(len(board_state(s)[0]),1)
 
+    def test_fifth_failure_revives_surrounding_cleared_squares(self):
+        import random
+        from game_core import adaptive_targets
+        s=session();s.update(wall_break_version=3,wall_revival_after_answers=0)
+        columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        bridge=middle+1
+        answer(s,adaptive_targets(s,bridge,'wall_break',random.Random(1),0),True)
+        failing_pair=adaptive_targets(s,bridge+1,'wall_break',random.Random(2),1)
+        for _ in range(4):
+            answer(s,failing_pair,False)
+        s['trials'].append(dict(failing_pair[0],phase='measurement',correct=True,response_ms=500))
+        fifth=dict(failing_pair[1],phase='measurement',correct=False,response_ms=500)
+        annotate_result(s,fifth);s['trials'].append(fifth)
+        self.assertEqual(fifth['wall_revive_cells'],[bridge])
+        self.assertNotIn(bridge,board_state(s)[0])
+        self.assertIn(middle,board_state(s)[0])
+
     def test_single_success_opens_neighbors_and_cleared_squares_not_retested(self):
         s=session()
         while True:

@@ -4,6 +4,9 @@ import math
 from game_core import layout, measured_trials, adaptive_targets
 
 
+REVIVE_AFTER_MISSES = 5
+
+
 def board_layout(width,height,text_width,text_height,requested_spacing):
     spacing=max(requested_spacing,text_width+16,text_height+16,48)
     columns=int(width//spacing);rows=int((height-80)//spacing)
@@ -13,19 +16,36 @@ def board_layout(width,height,text_width,text_height,requested_spacing):
                 grid_left=width/2-columns*spacing/2,grid_top=height/2-rows*spacing/2)
 
 
+def neighboring_cells(cell,columns,rows):
+    row,column=divmod(cell,columns)
+    return {new_row*columns+new_column
+            for new_row in range(max(0,row-1),min(rows,row+2))
+            for new_column in range(max(0,column-1),min(columns,column+2))
+            if new_row!=row or new_column!=column}
+
+
 def board_details(session):
     columns,rows=layout(session);middle=rows//2*columns+columns//2
     cleared={middle};stack=[];mistakes={};attempts=0
     undo_enabled=session.get('wall_break_version',2)>=2
+    revival_enabled=session.get('wall_break_version',2)>=3
     for index,record in enumerate(measured_trials(session)):
         if record['kind']=='center':
             if undo_enabled and index>=session.get('wall_undo_after_answers',0) and not record['correct'] and stack:
-                cleared.remove(stack.pop())
+                cleared.discard(stack.pop())
         else:
             attempts+=1;cell=record['cell']
             if record['correct']:
                 if cell not in cleared:cleared.add(cell);stack.append(cell)
-            else:mistakes[cell]=mistakes.get(cell,0)+1
+            else:
+                mistakes[cell]=mistakes.get(cell,0)+1
+                if (revival_enabled and
+                    index>=session.get('wall_revival_after_answers',0) and
+                    mistakes[cell]%REVIVE_AFTER_MISSES==0):
+                    revived=neighboring_cells(cell,columns,rows)&cleared-{middle}
+                    cleared-=revived
+                    stack[:]=[cleared_cell for cleared_cell in stack
+                              if cleared_cell in cleared]
     frontier=set()
     for cell in cleared:
         r,c=divmod(cell,columns)
@@ -42,10 +62,18 @@ def annotate_result(session,row):
     if row['kind']=='center' and not row['correct'] and session.get('wall_break_version',2)>=2:
         stack=board_details(session)[3]
         if stack:row['wall_undo_cell']=stack[-1]
+    elif (row['kind']=='peripheral' and not row['correct'] and
+          session.get('wall_break_version',2)>=3):
+        cleared,_,_,_,mistakes=board_details(session)
+        if ((mistakes.get(row['cell'],0)+1)%REVIVE_AFTER_MISSES==0 and
+            len(measured_trials(session))>=session.get('wall_revival_after_answers',0)):
+            columns,rows=layout(session);middle=rows//2*columns+columns//2
+            row['wall_revive_cells']=sorted(
+                neighboring_cells(row['cell'],columns,rows)&cleared-{middle})
 
 
 def repair_pending_target(session):
-    """A center penalty may close access to the already scheduled peripheral cell."""
+    """A penalty may close access to the already scheduled peripheral cell."""
     index=len(measured_trials(session))
     if index>=len(session['schedule']):return
     target=session['schedule'][index]

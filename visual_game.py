@@ -356,6 +356,9 @@ def _run_once(args):
         if session.get('sampling')=='wall_break' and session.get('wall_break_version',1)<2:
             session['wall_break_version']=2
             session['wall_undo_after_answers']=len(measured_trials(session))
+        if session.get('sampling')=='wall_break' and session.get('wall_break_version',2)<3:
+            session['wall_break_version']=3
+            session['wall_revival_after_answers']=len(measured_trials(session))
         if session.get('adaptive_version') in (5,6,7) and session.get('sampling')=='adaptive' and session.get('sampling_mode')!='fill_gaps':
             session.setdefault('sampler_changes',[]).append(dict(from_version=session['adaptive_version'],to_version=8,
                 after_measured_answers=len(measured_trials(session)),reason='Reduce predictable regional and local clustering'))
@@ -454,7 +457,9 @@ def _run_once(args):
                            expansion_pace=getattr(args,'expansion_pace','balanced'),
                            trial_budget=args.questions if args.sampling in ("adaptive","whole_screen","wall_break") else len(schedule),
                            trials=[])
-            if args.sampling=='wall_break':session.update(wall_break_version=2,wall_undo_after_answers=0)
+            if args.sampling=='wall_break':
+                session.update(wall_break_version=3,wall_undo_after_answers=0,
+                               wall_revival_after_answers=0)
             safe_name = re.sub(r'[^A-Za-z0-9_-]', '_', args.name)[:60] or "player"
             if args.sampling=='wall_break':safe_name+='_wall_break'
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
@@ -502,7 +507,7 @@ def _run_once(args):
         wall=session.get('sampling')=='wall_break'
         if wall:display.wall_session=session
         adaptive = session.get("sampling") == "adaptive"
-        description = ('Wall Break: correct clears a square; a center mistake restores the latest break. Red = more misses.' if wall else
+        description = ('Wall Break: correct clears a square; center mistakes and 5 misses per square restore walls. Red = more misses.' if wall else
                        'Filling gaps between existing measurements. Original results are preserved.'
                        if session.get('sampling_mode')=='fill_gaps' else
                        f'Starting {session["spacing"]} pixels from center, then expanding after successes.'

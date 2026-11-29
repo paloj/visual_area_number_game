@@ -1,4 +1,5 @@
 """Select a saved run without command-line arguments."""
+from datetime import datetime
 from pathlib import Path
 from game_core import load_session, measured_trials, trial_budget
 
@@ -56,6 +57,36 @@ class PreviousRuns:
         else:
             self.result=dict(resume=None,extend=0,fill_gaps=path,questions=int(self.extra))
 
+    @staticmethod
+    def mode_name(session):
+        return {'wall_break':'Wall Break','whole_screen':'Whole screen',
+                'adaptive':'Expand from center','uniform':'Uniform grid'}.get(
+                    session.get('sampling'),'Legacy run')
+
+    @staticmethod
+    def exposure_name(session):
+        return f'{session.get("exposure_ms")} ms fixed' if session.get('exposure_ms') else 'calibrated exposure'
+
+    @staticmethod
+    def status_name(session):
+        status=session.get('status')
+        return {'paused':'Paused','complete':'Complete','practice_incomplete':'Calibration incomplete',
+                'no_peripheral_success':'No peripheral success','measurement':'In progress',
+                'practice':'Calibration in progress'}.get(status,status or 'Unknown')
+
+    def availability(self,session,action):
+        if action=='continue':
+            from calibration import timing_interrupted
+            available=timing_interrupted(session) or (
+                len(measured_trials(session))<trial_budget(session) and
+                session.get('status') not in ('complete','no_peripheral_success','practice_incomplete'))
+            return available, '' if available else 'This run has ended.'
+        if action=='fill' and session.get('sampling')!='adaptive':
+            return False,'Fill gaps is available only for Expand from center runs.'
+        available=(session.get('sampling') in ('adaptive','whole_screen','wall_break')
+                   and bool(measured_trials(session)))
+        return available,'' if available else 'This run cannot be extended.'
+
     def draw(self):
         d,pg=self.display,self.display.pg
         d.clear()
@@ -63,33 +94,50 @@ class PreviousRuns:
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('PREVIOUS RUNS',left,top)
-        label('Continue keeps settings. Extend and Fill gaps create a separate file.',left,top+35,(160,178,200))
+        label('Select a run, then choose what to do with it. Continue keeps the original file.',
+              left,top+35,(160,178,200))
         offset=(self.selected//6)*6
         self.boxes={}
         for index,(path,s) in enumerate(self.runs[offset:offset+6],offset):
             y=top+80+(index-offset)*55
             box=pg.Rect(left,y,820,49);self.boxes[index]=box
             pg.draw.rect(d.screen,(35,90,105) if index==self.selected else (29,42,60),box,border_radius=5)
-            mode='Wall Break' if s.get('sampling')=='wall_break' else s.get('sampling','legacy')
-            text=f'{s.get("player","player")} | {len(measured_trials(s))}/{trial_budget(s)} | {s.get("exposure_ms") or "practice"} ms | {mode}'
-            label(text[:76],left+12,y+6)
-            label(path.name[:82],left+12,y+28,(160,178,200))
+            updated=''
+            try:
+                updated=datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M')
+            except OSError:
+                pass
+            summary=(f'{s.get("player","player")} — {self.mode_name(s)} — '
+                     f'{len(measured_trials(s))}/{trial_budget(s)} measured answers')
+            detail=(f'{self.status_name(s)} | {self.exposure_name(s)} | {updated} | '
+                    f'{path.name}')
+            label(summary[:76],left+12,y+6)
+            label(detail[:88],left+12,y+28,(160,178,200))
         if not self.runs:
             label('No saved sessions yet.',left,top+100)
-        label('Additional questions for Extend / Fill gaps (includes center trials)',left,top+430)
+        label('Additional measured questions for a copy (includes center trials)',left,top+430)
         self.amount=pg.Rect(left,top+460,820,40)
         pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=5)
         label(self.extra,left+12,top+470)
         self.actions={}
-        for i,(key,title) in enumerate((('continue','Continue'),('extend','Extend'),('fill','Fill gaps'))):
+        selected_session=self.runs[self.selected][1] if self.runs else {}
+        unavailable_reason=''
+        for i,(key,title,subtitle) in enumerate((
+            ('continue','Continue','Finish this exact run'),
+            ('extend','Extend','Create a copy with more questions'),
+            ('fill','Fill gaps','Create an adaptive gap-filling copy')
+        )):
             box=pg.Rect(left+i*280,top+525,260,48);self.actions[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=5)
-            label(title,box.x+18,box.y+14)
+            available,reason=self.availability(selected_session,key) if self.runs else (False,'No saved runs found.')
+            if not available and not unavailable_reason:unavailable_reason=reason
+            pg.draw.rect(d.screen,(38,121,111) if available else (33,39,48),box,border_radius=5)
+            label(title,box.x+14,box.y+7,(225,232,243) if available else (118,127,139))
+            label(subtitle,box.x+14,box.y+28,(185,202,216) if available else (92,102,116))
         self.back_box=pg.Rect(left,top+590,160,40)
         pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=5)
         label('Back',left+18,top+600)
-        label(self.error or f'Up/down or mouse wheel selects runs. {len(self.runs)} saved runs.',left,top+650,
-              (255,160,140) if self.error else (160,178,200))
+        message=self.error or unavailable_reason or f'Up/down or mouse wheel selects runs. {len(self.runs)} saved runs.'
+        label(message,left,top+650,(255,160,140) if self.error else (160,178,200))
         pg.display.flip()
 
     def handle(self,event):
@@ -104,7 +152,10 @@ class PreviousRuns:
                     if box.collidepoint(event.pos):
                         self.selected=index;self.editing=False;self.error=''
                 for action,box in self.actions.items():
-                    if box.collidepoint(event.pos):self.activate(action)
+                    if box.collidepoint(event.pos):
+                        available,reason=self.availability(self.runs[self.selected][1],action) if self.runs else (False,'No saved runs found.')
+                        if available:self.activate(action)
+                        else:self.error=reason
         elif event.type==pg.MOUSEWHEEL and self.runs:
             self.selected=max(0,min(len(self.runs)-1,self.selected-event.y))
         elif event.type==pg.KEYDOWN:

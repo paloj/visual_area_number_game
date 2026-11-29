@@ -89,7 +89,7 @@ class DisplayTests(unittest.TestCase):
         with self.assertRaises(ReturnToMenu):d.release_keys()
         menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
         menu.draw();menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
-        self.assertEqual(menu.action,'menu')
+        self.assertEqual(menu.action,'resume')
         d.calibration_active=False
         pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
         with self.assertRaises(QuitGame) as caught:d.events()
@@ -103,7 +103,7 @@ class DisplayTests(unittest.TestCase):
         with self.assertRaises(ReturnToMenu):d.events()
         menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
         menu.draw();menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
-        self.assertEqual(menu.action,'menu')
+        self.assertEqual(menu.action,'resume')
 
     def test_pause_keys_and_focus_loss(self):
         from game_core import PauseGame
@@ -181,7 +181,8 @@ class DisplayTests(unittest.TestCase):
         self.assertIsNone(menu.result)
         self.assertIn('even',menu.error)
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
-        self.assertTrue(menu.cancelled)
+        self.assertEqual(menu.screen,'landing')
+        self.assertFalse(menu.cancelled)
 
     def test_advanced_hex_edit_apply_and_cancel(self):
         from advanced_settings import AdvancedMenu,DEFAULTS
@@ -213,7 +214,7 @@ class DisplayTests(unittest.TestCase):
         pg=self.display.pg;d=self.display
         args=SimpleNamespace(name='player',exposure_ms=250,questions=40,spacing=32,skip_practice=True,timeout=5,sampling='adaptive')
         menu=StartMenu(d,args);menu.draw()
-        for _ in range(3):menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls['mode'].center))
+        for _ in range(2):menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls['mode'].center))
         self.assertEqual(menu.mode,'wall_break');menu.submit()
         self.assertEqual(menu.result['sampling'],'wall_break')
         s=dict(seed=42,grid=9,width=d.width,height=d.height,trials=[],schedule=[],question_pool='answer_balanced_z_v2',
@@ -265,10 +266,11 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(menu.result['exposure_ms'],350)
         menu.result=None;menu.values['questions']='2';menu.submit()
         self.assertIsNone(menu.result);self.assertIn('16',menu.error)
-        click('mode');self.assertEqual(menu.mode,'refine')
-        menu.values['questions']='400'
+        click('mode');self.assertEqual(menu.mode,'wall_break')
         with patch.object(menu,'open_history') as history:
-            menu.submit();history.assert_called_once_with(400)
+            menu.screen='landing';menu.landing_buttons={'previous':pg.Rect(0,0,10,10)}
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(5,5)))
+            history.assert_called_once_with()
 
     def test_menu_name_q_is_text_and_practice_keeps_calibration(self):
         from start_menu import StartMenu

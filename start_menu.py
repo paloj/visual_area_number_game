@@ -5,6 +5,12 @@ from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_s
 from advanced_settings import AdvancedMenu, DEFAULTS
 
 MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
+NEW_RUN_MODES = ('adaptive','whole_screen','wall_break')
+MODE_DESCRIPTIONS = {
+    'adaptive': 'Build a map outward from successful regions.',
+    'whole_screen': 'Distribute measurements across the entire screen.',
+    'wall_break': 'Clear a visible board by answering correctly.',
+}
 
 
 def validate_settings(values, skip_practice, timeout_ms, width, height, text_size, adaptive=True):
@@ -53,8 +59,68 @@ class StartMenu:
         self.toggle = None
         self.start = None
         self.quit = None
+        self.screen = 'setup'
+        self.landing_buttons = {}
+
+    def draw_landing(self):
+        d, pg = self.display, self.display.pg
+        d.screen.fill((12,18,28))
+        width=min(720,d.width-40)
+        left=(d.width-width)//2
+        top=max(40,(d.height-520)//2)
+
+        def label(text,x,y,color=(225,232,243),small=False):
+            font=d.ui_font if small else d.font
+            d.screen.blit(font.render(text,True,color),(x,y))
+
+        label('VISUAL AREA NUMBER GAME',left,top)
+        label('Measure peripheral visual performance with brief addition tasks.',
+              left,top+48,(160,178,200),True)
+        self.landing_buttons={}
+        items=[
+            ('new','Start a new run','Choose a mode, exposure, and question budget.'),
+            ('previous','Continue a saved run','Resume, extend, or fill gaps in a previous session.'),
+            ('advanced','Settings','Change timing, appearance, and physical-display notes.'),
+            ('quit','Exit','Close the application.'),
+        ]
+        for index,(key,title,description) in enumerate(items):
+            y=top+112+index*82
+            box=pg.Rect(left,y,width,66);self.landing_buttons[key]=box
+            primary=key=='new'
+            pg.draw.rect(d.screen,(38,121,111) if primary else (29,42,60),box,border_radius=7)
+            pg.draw.rect(d.screen,(90,185,215) if primary else (66,82,102),box,2,border_radius=7)
+            label(title,left+18,y+10)
+            label(description,left+18,y+39,(185,202,216),True)
+        label('Keyboard: Enter = start a new run  •  P = previous runs  •  Esc = exit',
+              left,top+458,(160,178,200),True)
+        pg.display.flip()
+
+    def handle_landing(self,event):
+        pg=self.display.pg
+        if event.type==pg.QUIT or (event.type==pg.KEYDOWN and event.key==pg.K_ESCAPE):
+            self.cancelled=True
+        elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
+            action=next((key for key,box in self.landing_buttons.items()
+                         if box.collidepoint(event.pos)),None)
+            self.activate_landing(action)
+        elif event.type==pg.KEYDOWN:
+            if event.key in (pg.K_RETURN,pg.K_KP_ENTER,pg.K_n):self.activate_landing('new')
+            elif event.key==pg.K_p:self.activate_landing('previous')
+            elif event.key==pg.K_s:self.activate_landing('advanced')
+
+    def activate_landing(self,action):
+        if action=='new':
+            self.screen='setup'
+        elif action=='previous':
+            self.open_history()
+        elif action=='advanced':
+            self.open_advanced()
+        elif action=='quit':
+            self.cancelled=True
 
     def draw(self):
+        if self.screen=='landing':
+            return self.draw_landing()
         d, pg = self.display, self.display.pg
         d.screen.fill((12,18,28))
         width = min(820, d.width-40)
@@ -64,24 +130,39 @@ class StartMenu:
         def label(text, x, y, color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text, True, color), (x,y))
 
-        label('VISUAL AREA NUMBER GAME', left, top)
-        label('Choose your setup, then start a new session.', left, top+35, (160,178,200))
+        label('NEW RUN SETUP', left, top)
+        label('1  Choose a mode and strategy', left, top+35, (160,178,200))
         self.controls = {}
-        for key,text,x,y,w in [('mode','Mode: '+MODES[self.mode],left,top+75,width),
-                              ('preference','One answer breaks a square' if self.mode=='wall_break' else PREFERENCE_LABELS[self.preference],left,top+125,(width-20)//2),
-                              ('pace','Expansion: '+PACE_LABELS[self.pace] if self.mode=='adaptive' else 'Expansion: not applicable',left+(width+20)//2,top+125,(width-20)//2)]:
+        mode_name=MODES[self.mode]
+        if self.mode not in NEW_RUN_MODES:
+            mode_name='Expand from center'
+        preference_enabled=self.mode in ('adaptive','whole_screen')
+        pace_enabled=self.mode=='adaptive'
+        for key,text,x,y,w,enabled in [
+            ('mode',mode_name+'  ▾',left,top+67,width,True),
+            ('preference','Coverage: '+PREFERENCE_LABELS[self.preference]+'  ▾'
+             if preference_enabled else 'Coverage: selected by mode',left,top+113,(width-20)//2,preference_enabled),
+            ('pace','Expansion: '+PACE_LABELS[self.pace]+'  ▾'
+             if pace_enabled else 'Expansion: not applicable',left+(width+20)//2,top+113,(width-20)//2,pace_enabled)
+        ]:
             box=pg.Rect(x,y,w,40); self.controls[key]=box
-            pg.draw.rect(d.screen,(35,75,100),box,border_radius=7)
-            label(text,x+12,y+10)
-        self.toggle = pg.Rect(left, top+180, width-210, 40)
+            pg.draw.rect(d.screen,(35,75,100) if enabled else (24,34,47),box,border_radius=7)
+            label(text,x+12,y+10,(225,232,243) if enabled else (110,124,140))
+        label(MODE_DESCRIPTIONS.get(self.mode,'Build a map between saved measurements.'),
+              left,top+158,(160,210,200))
+        label('2  Choose how exposure is set',left,top+189,(160,178,200))
+        self.toggle = pg.Rect(left, top+218, width-210, 40)
         pg.draw.rect(d.screen, (35,75,100), self.toggle, border_radius=7)
-        label(('[X]' if self.skip_practice else '[ ]')+' Skip practice - use fixed exposure', left+16, top+190)
-        self.advanced_button=pg.Rect(left+width-195,top+180,195,40)
+        label(('Fixed exposure  [selected]' if self.skip_practice else
+               'Calibrate exposure  [selected — recommended]'),left+16,top+228)
+        label('Click to switch',left+width-330,top+228,(160,178,200))
+        self.advanced_button=pg.Rect(left+width-195,top+218,195,40)
         pg.draw.rect(d.screen,(35,75,100),self.advanced_button,border_radius=7)
-        label('Advanced settings',self.advanced_button.x+12,top+190)
-        titles=['Player name','Fixed exposure (milliseconds)','Questions (including center)','Minimum square size (pixels)' if self.mode=='wall_break' else 'Neighbor spacing (expansion only)']
+        label('Settings',self.advanced_button.x+12,top+228)
+        label('3  Run details',left,top+273,(160,178,200))
+        titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
         for i,(key,title) in enumerate(self.fields):
-            y = top+240+(i//2)*78
+            y = top+300+(i//2)*78
             x = left+(i%2)*((width+20)//2)
             label(titles[i], x, y)
             box = pg.Rect(x, y+27, (width-20)//2, 40)
@@ -89,29 +170,29 @@ class StartMenu:
             pg.draw.rect(d.screen, (29,42,60), box, border_radius=5)
             pg.draw.rect(d.screen, (90,185,215) if self.active == key else (66,82,102), box, 2, border_radius=5)
             label(self.values[key], x+12, y+36)
-        note = ('Exposure stays fixed for the entire run.' if self.skip_practice else
-                'Center + peripheral calibration chooses exposure; fixed value is unused.')
+        note = ('Fixed exposure stays unchanged for the entire run.' if self.skip_practice else
+                'Calibration tests center and peripheral performance; the fixed value is unused.')
         if self.mode=='refine': note='Saved exposure and question settings are preserved.'
-        label(note, left, top+403, (160,178,200))
+        label(note, left, top+463, (160,178,200))
         try:
             preview=plan_summary(self.mode,d.width,d.height,self.text_size,int(self.values['questions']),self.preference,self.pace)
         except ValueError:
             preview=('Enter a valid even question budget to preview coverage.','')
-        for i,line in enumerate(preview):label(line,left,top+438+i*26,(160,210,200))
+        label('REVIEW',left,top+496,(160,178,200))
+        for i,line in enumerate(preview):label(line,left,top+524+i*26,(160,210,200))
         if self.error:
-            label(self.error, left, top+501, (255,160,140))
+            label(self.error, left, top+581, (255,160,140))
         else:
-            label('Z means zero. No Z+Z questions; answer with 1-9.',left,top+501,(160,178,200))
-        self.start = pg.Rect(left, top+540, width-150, 48)
-        self.quit = pg.Rect(left+width-130, top+540, 130, 48)
+            label('Z means zero. No Z+Z questions; answer with 1-9.',left,top+581,(160,178,200))
+        self.start = pg.Rect(left, top+615, width-150, 48)
+        self.quit = pg.Rect(left+width-130, top+615, 130, 48)
         pg.draw.rect(d.screen,(38,121,111),self.start,border_radius=7)
         pg.draw.rect(d.screen,(66,55,65),self.quit,border_radius=7)
-        label('Choose previous map' if self.mode=='refine' else 'Start game',self.start.x+18,self.start.y+14)
-        label('Exit',self.quit.x+18,self.quit.y+14)
-        self.history = pg.Rect(left,top+600,width,40)
-        pg.draw.rect(d.screen,(35,75,100),self.history,border_radius=7)
-        label('Previous runs: continue, extend, or fill gaps',left+16,top+610)
-        label('Click to edit. Tab switches fields. Enter starts. Esc exits.',left,top+655,(160,178,200))
+        label('Start run',self.start.x+18,self.start.y+14)
+        label('Back',self.quit.x+18,self.quit.y+14)
+        self.history = pg.Rect(left,top+615,width,0)
+        label('Click to edit. Tab switches fields. Enter starts. Esc returns to the main menu.',
+              left,top+676,(160,178,200))
         pg.display.flip()
 
     def submit(self):
@@ -142,29 +223,40 @@ class StartMenu:
         self.result=history.show()
         self.cancelled=history.closed
 
+    def open_advanced(self):
+        from advanced_settings import AdvancedMenu
+        menu=AdvancedMenu(self.display,self.advanced)
+        result=menu.show()
+        self.cancelled=menu.closed
+        if result is not None:
+            self.advanced=result
+            self.display.configure(result)
+            sizes=[self.display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
+                   for a in range(10) for b in range(10-a)]
+            self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)
+
     def handle(self,event):
+        if self.screen=='landing':
+            self.handle_landing(event)
+            return
         pg = self.display.pg
         if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE):
-            self.cancelled = True
+            if self.screen=='setup':
+                self.screen='landing'
+            else:
+                self.cancelled=True
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
             if self.history.collidepoint(event.pos):
                 self.open_history()
             elif self.advanced_button.collidepoint(event.pos):
-                menu=AdvancedMenu(self.display,self.advanced)
-                result=menu.show()
-                self.cancelled=menu.closed
-                if result is not None:
-                    self.advanced=result
-                    self.display.configure(result)
-                    sizes=[self.display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
-                           for a in range(10) for b in range(10-a)]
-                    self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)
+                self.open_advanced()
             elif any(box.collidepoint(event.pos) for box in self.controls.values()):
                 for key,box in self.controls.items():
                     if not box.collidepoint(event.pos):continue
                     if key=='pace' and self.mode!='adaptive':continue
                     if key=='preference' and self.mode in ('refine','wall_break'):continue
-                    options=list({'mode':MODES,'preference':PREFERENCE_LABELS,'pace':PACE_LABELS}[key])
+                    options=(list(NEW_RUN_MODES) if key=='mode' else
+                             list({'preference':PREFERENCE_LABELS,'pace':PACE_LABELS}[key]))
                     setattr(self,key,options[(options.index(getattr(self,key))+1)%len(options)])
                     self.error=''
             elif self.toggle.collidepoint(event.pos):
@@ -173,7 +265,7 @@ class StartMenu:
             elif self.start.collidepoint(event.pos):
                 self.submit()
             elif self.quit.collidepoint(event.pos):
-                self.cancelled = True
+                self.screen='landing'
             else:
                 for key,box in self.boxes.items():
                     if box.collidepoint(event.pos):
@@ -205,6 +297,7 @@ class StartMenu:
         pg = self.display.pg
         pg.mouse.set_visible(True)
         try:
+            self.screen='landing'
             while not self.cancelled and self.result is None:
                 self.draw()
                 for event in pg.event.get():

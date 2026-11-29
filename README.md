@@ -90,7 +90,7 @@ input hardware latency, and physical display delay are not measured by this chec
 The metadata bridge currently supports the bundled Windows SDL library; unsupported
 platforms fall back to unverified timing. Physical timing requires external validation.
 
-Click **Mode** to cycle between:
+From the main menu, choose **Start a new run**, then click the mode selector to choose:
 
 - **Wall Break**: a separate visible-board game. The center starts cleared.
   Questions alternate center/peripheral, selecting only unbroken squares touching
@@ -103,7 +103,9 @@ Click **Mode** to cycle between:
   square intact for later retries. There are no discovery or beyond-failure probes.
   A wrong, unsure, or timed-out **center** answer restores the latest still-cleared
   peripheral square. Repeated center misses undo earlier breaks in reverse order;
-  the center itself stays cleared. A pending peripheral target is reselected if
+  the center itself stays cleared. Every fifth wrong, unsure, or timed-out attempt
+  on an individual peripheral square restores all adjacent cleared squares; the
+  center remains cleared. A pending peripheral target is reselected if
   undoing a break makes it unreachable. The stored answer history is not rewritten.
   Each unsuccessful peripheral attempt deepens that square's red tint. Counts are
   per square, survive save/resume, and remain if a cleared square is later restored.
@@ -128,9 +130,9 @@ Click **Mode** to cycle between:
   corners, from the question budget. Every planned peripheral location is visited
   once before the next shuffled pass. A smaller budget gives a coarser map.
   The preview shows exact location and repeat counts; at least 16 questions are needed.
-- **Refine previous map**: open saved runs with the entered additional budget.
-  Select an adaptive run and **Fill gaps**, or use **Extend** for more measurements.
-  Saved exposure and question rules are retained.
+Saved-run actions are separate from new-run setup. Choose **Continue a saved run**
+from the main menu, then use **Continue**, **Extend**, or **Fill gaps**. Saved
+exposure and question rules are retained.
 
 The preference button cycles **Wider coverage / Balanced / More repeats**.
 For Whole screen these aim for roughly 3 / 5 / 10 peripheral answers per location,

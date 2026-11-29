@@ -53,15 +53,30 @@ class AdvancedMenu:
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('ADVANCED SETTINGS',left,top)
-        label('Timing always requests refresh sync. Short calibration requires a stable startup check.',left,top+35)
-        for i,(key,title) in enumerate(FIELDS):
-            x=left+(i%2)*460;y=top+80+(i//2)*80
-            label(title,x,y)
-            box=pg.Rect(x,y+27,440,38);self.boxes[key]=box
-            pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
-            pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
-            label(self.values[key],x+10,y+35)
-        preview=pg.Rect(left+460,top+427,440,65)
+        label('Settings are saved with each run. Existing runs keep their original values.',
+              left,top+35,(160,178,200))
+        sections=[
+            ('TIMING AND CALIBRATION',
+             'The game requests refresh sync. Short calibration requires a stable startup check.',
+             FIELDS[:4],top+75),
+            ('APPEARANCE',
+             'These settings affect question visibility and task difficulty.',
+             FIELDS[4:7],top+285),
+            ('PHYSICAL DISPLAY NOTES',
+             'Optional notes only; they do not automatically convert pixels to visual angle.',
+             FIELDS[7:],top+470),
+        ]
+        for heading,description,fields,section_top in sections:
+            label(heading,left,section_top,(160,210,200))
+            label(description,left,section_top+25,(160,178,200))
+            for i,(key,title) in enumerate(fields):
+                x=left+(i%2)*460;y=section_top+58+(i//2)*66
+                label(title,x,y)
+                box=pg.Rect(x,y+25,440,34);self.boxes[key]=box
+                pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
+                pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
+                label(self.values[key],x+10,y+32)
+        preview=pg.Rect(left+620,top+285,280,48)
         try:
             settings=validate(self.values)
             pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
@@ -71,14 +86,16 @@ class AdvancedMenu:
             pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+25,preview.centery-5),(preview.x+25,preview.centery+5))
             pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+20,preview.centery),(preview.x+30,preview.centery))
         except ValueError:pass
-        label('Dimensions are recorded as notes; they do not resize the test.',left,top+510,(160,178,200))
-        label(self.error or 'Colors and text size affect difficulty. Saved runs retain their settings.',left,top+545,
+        label('PREVIEW',left+510,top+295,(160,178,200))
+        label(self.error or 'Apply saves this panel. Defaults restores the recommended values. Cancel discards edits.',
+              left,top+585,
               (255,160,140) if self.error else (160,178,200))
         self.buttons={}
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
-            box=pg.Rect(left+i*305,top+590,285,45);self.buttons[key]=box
+            box=pg.Rect(left+i*305,top+620,285,45);self.buttons[key]=box
             pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+12)
-        label('Tab switches fields. Enter applies. Esc cancels. Ctrl+A replaces the value.',left,top+655,(160,178,200))
+        label('Tab switches fields. Enter applies. Esc cancels. Ctrl+A replaces the value.',
+              left,top+680,(160,178,200))
         pg.display.flip()
 
     def apply(self):
