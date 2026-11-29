@@ -537,6 +537,7 @@ def _run_once(args):
         save_session(path, session)
         wall=session.get('sampling')=='wall_break'
         if wall:display.wall_session=session
+        auto_pause_every=session.get('advanced',{}).get('auto_pause_every',DEFAULTS['auto_pause_every'])
         adaptive = session.get("sampling") == "adaptive"
         if wall:
             from wall_break import rules
@@ -552,19 +553,20 @@ def _run_once(args):
                          *(['Cracks accumulate. Center misses restore the latest break. Red = misses.'] if wall else []),
                          'Clear the whole board to finish. No question limit; pause and continue anytime.' if wall else
                          f'Up to {trial_budget(session)} measured questions; save and stop whenever needed.',
-                         "Questions alternate center, then peripheral. Breaks every 48 questions.",
+                         *([f"Questions alternate center, then peripheral. Breaks every {auto_pause_every} questions."]
+                           if auto_pause_every else ["Questions alternate center, then peripheral. No automatic breaks."]),
                          "Press Space to begin or resume. Esc returns to the main menu."])
         display.intro_active=False
         if wall_timer:wall_timer.start()
         start = len(measured_trials(session))
         no_success = False
         for index in (count(start) if wall else range(start, trial_budget(session))):
-            if index > start and index % 48 == 0:
+            if auto_pause_every and index > start and index % auto_pause_every == 0:
                 if wall_timer:
                     wall_timer.pause('scheduled_break')
                     save_session(path,session)
                 write_heatmap(path, session)
-                recent_center = [r for r in measured_trials(session)[-48:] if r["kind"] == "center"]
+                recent_center = [r for r in measured_trials(session)[-auto_pause_every:] if r["kind"] == "center"]
                 acc = sum(r["correct"] for r in recent_center) / len(recent_center)
                 display.message([f'Break: {index} questions recorded.' if wall else f'Break: {index}/{trial_budget(session)} questions recorded.',
                                  f'Recent center accuracy: {acc:.0%}.',

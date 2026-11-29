@@ -37,6 +37,8 @@ starts. Esc returns from setup to the main menu without creating a session.
   flashes; short calibration is enabled only after a successful refresh check.
 - Minimum calibration frames (default 2; 1-10). At 100 Hz, two frames are 20 ms;
   at 60 Hz, two frames are about 33.33 ms. The millisecond floor also applies.
+- Auto pause every N questions (default 48; 0 = never). Breaks happen at these
+  intervals in every game mode; the break screen reports recent center accuracy.
 - Calibration distance from fixation and question font size.
 - Background, question text, fixation, and Wall Break crack colors as six-digit hex values, with
   or without `#`. A preview is shown. Invisible same-color combinations are rejected.
@@ -382,7 +384,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    For the older balanced screen-wide sampling, use `--sampling uniform`: `--grid`
    then controls the square grid (default 9 x 9), with a shuffled visit to each
    peripheral region in each pass and a random position within each region.
-6. Breaks occur every 48 measured questions. Partial maps are generated at breaks.
+6. Breaks occur every N measured questions (default 48; set Auto pause to 0 for none). Partial maps are generated at breaks.
    The recent central accuracy is shown to help the player decide whether to rest.
    Mistakes are recorded as data, not lost lives.
 

@@ -42,6 +42,13 @@ class DisplayTests(unittest.TestCase):
         for invalid in (-1,101,'no'):
             with self.assertRaises(ValueError):validate({'wall_crack_opacity':invalid})
 
+    def test_auto_pause_accepts_zero_and_defaults_to_48(self):
+        from advanced_settings import validate,DEFAULTS
+        self.assertEqual(DEFAULTS['auto_pause_every'],48)
+        self.assertEqual(validate({'auto_pause_every':'0'})['auto_pause_every'],0)
+        for invalid in (-1,501,'often'):
+            with self.assertRaises(ValueError):validate({'auto_pause_every':invalid})
+
     def test_fine_calibration_menu_optional_choice_and_escape(self):
         from calibration_ui import FineCalibrationMenu
         from game_core import ReturnToMenu

@@ -61,6 +61,26 @@ class WallTimerTests(unittest.TestCase):
             self.assertEqual(saved['wall_play_pauses'][0]['reason'],'pause_menu')
             self.assertTrue(saved['wall_play_time_complete'])
 
+    def test_auto_pause_interval_controls_scheduled_breaks(self):
+        from visual_game import run
+        from advanced_settings import DEFAULTS
+        class QuietDisplay(FakeDisplay):
+            width,height=320,480
+        def scheduled_breaks(interval):
+            with TemporaryDirectory() as directory,patch('visual_game.Display',QuietDisplay), \
+                 patch('visual_game.record_display_check'),patch('start_menu.StartMenu.show',return_value=None),\
+                 patch('builtins.print'):
+                args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Breaks',timeout=5,
+                    output=directory,sampling='wall_break',spacing=32,questions=2,skip_practice=True,exposure_ms=250,
+                    no_menu=True,advanced={**DEFAULTS,'auto_pause_every':interval})
+                run(args);saved=load_session(next(Path(directory).glob('*.json')))
+            reasons=[p['reason'] for p in saved.get('wall_play_pauses',[])]
+            return len(saved['trials']),reasons.count('scheduled_break')
+        trials,breaks=scheduled_breaks(4)
+        self.assertGreater(trials,4)
+        self.assertEqual(breaks,(trials-1)//4)
+        self.assertEqual(scheduled_breaks(0)[1],0)
+
     def test_saved_run_retains_time_and_pause_count_on_next_launch(self):
         from visual_game import run
         now=[0.0]
