@@ -70,7 +70,7 @@ def expansion_policy(pace='balanced',preference='balanced'):
 def plan_summary(mode,width,height,text_size,questions,preference,pace):
     if mode=='wall_break':
         return (f'{questions} questions maximum, alternating center and available squares.',
-                'Correct breaks a square; a center miss restores the latest break. No probes.')
+                'Difficulty sets hits and revival penalties; exposure stays separate. No probes.')
     if mode=='refine':
         return (f'Up to {questions} additional questions; {questions//2} peripheral trials.',
                 'Select a saved run next. Its exposure and coordinates are preserved.')

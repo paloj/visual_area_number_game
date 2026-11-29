@@ -64,7 +64,9 @@ def passed(rows):
 def refine_duration(state, timing):
     lower,upper=state.get('failed_lower'),state.get('last_pass')
     if lower is None or upper is None:return None
-    if upper-lower<=max(25,2*(timing.get('frame_ms') or 0))+1e-6:return None
+    resolution=(max(5,timing.get('frame_ms') or 0) if state.get('fine_tuning')
+                else max(25,2*(timing.get('frame_ms') or 0)))
+    if upper-lower<=resolution+1e-6:return None
     candidate=exposure_plan((lower+upper)/2,timing)['planned_exposure_ms']
     if not lower<candidate<upper:return None
     state['durations']=sorted(set(state['durations']+[candidate]))
@@ -89,7 +91,7 @@ def calibrate(display, session, path):
         if state['radius_px'] < 16:
             raise ValueError('Screen is too small for peripheral calibration.')
     save_session(path, session)
-    while state['stage'] not in ('done', 'failed'):
+    while state['stage'] not in ('done', 'failed', 'offer_fine'):
         durations=state['durations']
         stage, duration = state['stage'], state['duration']
         block_id = len(state['blocks'])
@@ -142,8 +144,13 @@ def calibrate(display, session, path):
         position = durations.index(duration)
         if stage=='confirm':
             if success:
-                state['stage']='done';session['exposure_ms']=duration
+                state['last_pass']=duration
+                if session.get('calibration_version',2)>=5 and not state.get('fine_tuning'):
+                    state['stage']='offer_fine'
+                else:
+                    state['stage']='done';session['exposure_ms']=duration
             elif position<len(durations)-1:
+                if session.get('calibration_version',2)>=5:state['failed_lower']=duration
                 state['duration']=durations[position+1]
             else:state['stage']='failed'
         elif session.get('calibration_version',2)>=4:
@@ -178,6 +185,19 @@ def calibrate(display, session, path):
                          'No measured test has started. Calibration answers have been saved.',
                          'You can start a new run with a manually chosen exposure. Space to exit.'])
         return False
+    if state['stage']=='offer_fine':
+        timing=session.get('display_settings',{})
+        fine_state={**state,'fine_tuning':True}
+        candidate=refine_duration(fine_state,timing) if timing.get('sync_verified') else None
+        choose=getattr(display,'choose_fine_calibration',None)
+        refine=choose(state['duration'],candidate,timing) if choose else False
+        if refine and candidate is not None:
+            state.update(fine_tuning=True,stage='search',duration=candidate,durations=fine_state['durations'])
+            save_session(path,session)
+            return calibrate(display,session,path)
+        state['stage']='done';state['fine_tuning_declined']=True
+        session['exposure_ms']=state['duration']
+        save_session(path,session)
     display.message([f'Calibration confirmed: {session["exposure_ms"]:.2f} ms.',
                      'This duration will stay fixed throughout your test.',
                      'Calibration answers are excluded from the heatmap. Press Space to continue.'])

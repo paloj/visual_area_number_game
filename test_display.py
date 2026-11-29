@@ -200,6 +200,9 @@ class DisplayTests(unittest.TestCase):
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
         self.assertEqual(menu.screen,'landing')
         self.assertFalse(menu.cancelled)
+        menu.screen='setup'
+        menu.handle(pg.event.Event(pg.QUIT))
+        self.assertTrue(menu.cancelled)
 
     def test_advanced_hex_edit_apply_and_cancel(self):
         from advanced_settings import AdvancedMenu,DEFAULTS
@@ -242,6 +245,26 @@ class DisplayTests(unittest.TestCase):
         answer(s,pair,True);d.trial_background('measurement')
         self.assertNotEqual(d.screen.get_at(point),before)
         self.assertEqual(d.screen.get_at(point),d.screen.get_at((0,0)))
+
+    def test_wall_difficulty_menu_keeps_exposure_and_cracks_progress(self):
+        from start_menu import StartMenu
+        from wall_break import draw_cracks
+        pg=self.display.pg;d=self.display
+        args=SimpleNamespace(name='player',exposure_ms=250,questions=40,spacing=32,
+                             skip_practice=True,timeout=5,sampling='wall_break')
+        menu=StartMenu(d,args)
+        for difficulty in ('easy','medium','hard','easy'):
+            menu.draw();menu.submit()
+            self.assertEqual(menu.result['wall_difficulty'],difficulty)
+            self.assertEqual(menu.result['exposure_ms'],250)
+            menu.result=None
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls['wall_difficulty'].center))
+        pictures=[]
+        for hits in range(5):
+            surface=pg.Surface((64,64));surface.fill((24,37,49))
+            draw_cracks(pg,surface,pg.Rect(0,0,64,64),hits)
+            pictures.append(pg.image.tostring(surface,'RGB'))
+        self.assertEqual(len(set(pictures)),5)
 
     def test_synced_trial_holds_exact_number_of_frames(self):
         pg=self.display.pg

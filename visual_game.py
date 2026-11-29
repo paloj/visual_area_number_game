@@ -100,7 +100,7 @@ class Display:
                 progress=min(1,(time.perf_counter()-start)/.18)
                 self.trial_background('measurement');self.fixation()
                 size=self.wall_session['spacing']-4
-                if row['correct']:
+                if row['correct'] and row.get('wall_broke',True):
                     for dx,dy in ((-1,-1),(-1,1),(1,-1),(1,1)):
                         fragment=max(1,round(size/2*(1-progress)))
                         box=self.pg.Rect(0,0,fragment,fragment)
@@ -108,7 +108,8 @@ class Display:
                         self.pg.draw.rect(self.screen,(65,180,147),box,border_radius=2)
                 else:
                     box=self.pg.Rect(0,0,size,size);box.center=(x,y)
-                    self.pg.draw.rect(self.screen,(255,185,80) if undo is not None else (202,105,90),box,2,border_radius=3)
+                    color=(65,180,147) if row['correct'] else (255,185,80) if undo is not None else (202,105,90)
+                    self.pg.draw.rect(self.screen,color,box,2,border_radius=3)
                 self.pg.display.flip();self.clock.tick(120)
         except PauseGame as pause:
             if self.on_pause is not None:self.on_pause(pause.open_report)
@@ -406,6 +407,7 @@ def _run_once(args):
         else:
             if not getattr(args, "no_menu", False):
                 from start_menu import StartMenu
+                args.preferences_path=Path(args.output)/'player_settings.json'
                 settings = StartMenu(display, args).show()
                 if settings is None:
                     return
@@ -449,7 +451,7 @@ def _run_once(args):
                            timing_version=1, fixation_ms=500, timeout_ms=args.timeout * 1000,
                            exposure_ms=(args.exposure_ms or 150) if args.skip_practice else None,
                            practice_skipped=args.skip_practice,
-                           calibration_version=4,
+                           calibration_version=5,
                            status="measurement" if args.skip_practice else "practice", schedule=schedule,
                            sampling=args.sampling, **geometry,
                            adaptive_version=8, question_pool="answer_balanced_z_v2", zero_symbol="Z",
@@ -458,8 +460,11 @@ def _run_once(args):
                            trial_budget=args.questions if args.sampling in ("adaptive","whole_screen","wall_break") else len(schedule),
                            trials=[])
             if args.sampling=='wall_break':
-                session.update(wall_break_version=3,wall_undo_after_answers=0,
-                               wall_revival_after_answers=0)
+                from wall_break import DIFFICULTIES
+                difficulty=getattr(args,'wall_difficulty','easy')
+                session.update(wall_break_version=4,wall_undo_after_answers=0,
+                               wall_revival_after_answers=0,wall_difficulty=difficulty,
+                               wall_rules=DIFFICULTIES[difficulty].copy())
             safe_name = re.sub(r'[^A-Za-z0-9_-]', '_', args.name)[:60] or "player"
             if args.sampling=='wall_break':safe_name+='_wall_break'
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
@@ -507,7 +512,10 @@ def _run_once(args):
         wall=session.get('sampling')=='wall_break'
         if wall:display.wall_session=session
         adaptive = session.get("sampling") == "adaptive"
-        description = ('Wall Break: correct clears a square; center mistakes and 5 misses per square restore walls. Red = more misses.' if wall else
+        if wall:
+            from wall_break import rules
+            wall_rules=rules(session)
+        description = (f'Wall Break {session.get("wall_difficulty","easy").title()}: {wall_rules["hits_to_break"]} correct to break; {wall_rules["revival_misses"]} wrong revives neighbors.' if wall else
                        'Filling gaps between existing measurements. Original results are preserved.'
                        if session.get('sampling_mode')=='fill_gaps' else
                        f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
@@ -515,6 +523,7 @@ def _run_once(args):
                                          if session.get('sampling')=='whole_screen' else f'{session["grid"]} x {session["grid"]} grid.'))
         display.message([f'Requested exposure: {session["exposure_ms"]:.2f} ms. Planned: {session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms.',
                          description,
+                         *(['Cracks accumulate. Center misses restore the latest break. Red = misses.'] if wall else []),
                          f'Up to {trial_budget(session)} measured questions; save and stop whenever needed.',
                          "Questions alternate center, then peripheral. Breaks every 48 questions.",
                          "Press Space to begin or resume. Esc returns to the main menu."])

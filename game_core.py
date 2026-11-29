@@ -540,7 +540,7 @@ def write_heatmap(path, session):
     if session.get("status") == "no_peripheral_success":
         status = "Partial - no nearby successes"
     title = html.escape(str(session["player"]))
-    if wall:title+=' — Wall Break (visible-board game)'
+    if wall:title+=' — Wall Break / '+html.escape(session.get('wall_difficulty','easy').title())+' (visible-board game)'
     exposure = session.get("exposure_ms")
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="{canvas_height}" viewBox="0 0 1800 {canvas_height}">',
              f'<rect width="1800" height="{canvas_height}" fill="#101827"/>',

@@ -4,6 +4,10 @@ The revised game is **`visual_game.py`**. It measures addition-task accuracy and
 response time across screen regions while the player keeps looking at the center.
 The original `numberadding.py` and its local edits are preserved as a legacy prototype.
 
+See [the development roadmap](ROADMAP.md) for planned features and release targets.
+The [competitor comparison](COMPETITOR_COMPARISON.md) documents related products,
+sources, and the proposed differentiation.
+
 ## Install and run (Windows / PowerShell)
 
 **Have gaps in an existing map? Double-click `Fill Gaps.cmd`.** This takes the latest
@@ -93,20 +97,30 @@ platforms fall back to unverified timing. Physical timing requires external vali
 From the main menu, choose **Start a new run**, then click the mode selector to choose:
 
 - **Wall Break**: a separate visible-board game. The center starts cleared.
+  Choose **Easy**, **Medium**, or **Hard** in the start menu's Difficulty control.
+  Easy requires 1 correct answer per square and revives neighbors every 5 misses;
+  Medium requires 2 correct and revives every 3 misses; Hard requires 5 correct
+  and revives on every miss. Correct answers accumulate, not necessarily in a row.
+  Cracks show accumulated progress and deepen with each hit before the square breaks.
+  Difficulty is saved with the run and shown in history, the HUD, and heatmap titles.
+  Continuing or extending a run keeps its difficulty; older runs default to Easy.
+  Difficulty changes board rules only, independently of calibrated or manual exposure.
   Questions alternate center/peripheral, selecting only unbroken squares touching
-  a cleared square. Selection gently favors squares nearer the center (up to 1.5x
-  the weight of the farthest candidate), while retaining random selection and avoiding
+  a cleared square. Selection balances sides first, then favors nearby and untried
+  squares, with increasing priority while they wait, retaining randomness and avoiding
   the last two positions when alternatives exist. Eligible squares must neighbor
-  a cleared square (all eight neighbors count). One correct peripheral answer
+  a cleared square (all eight neighbors count). Reaching the required correct answers
   clears that square, plays a brief break animation after the recorded
   answer, and unlocks its neighbors. Incorrect/unsure/timed-out answers leave the
   square intact for later retries. There are no discovery or beyond-failure probes.
   A wrong, unsure, or timed-out **center** answer restores the latest still-cleared
   peripheral square. Repeated center misses undo earlier breaks in reverse order;
-  the center itself stays cleared. Every fifth wrong, unsure, or timed-out attempt
+  the center itself stays cleared. Reaching the difficulty's miss interval
   on an individual peripheral square restores all adjacent cleared squares; the
   center remains cleared. A pending peripheral target is reselected if
   undoing a break makes it unreachable. The stored answer history is not rewritten.
+  Restored squares return at full strength; partially cracked neighbors keep their
+  progress. Isolated cleared areas remain active and can generate neighboring targets.
   Each unsuccessful peripheral attempt deepens that square's red tint. Counts are
   per square, survive save/resume, and remain if a cleared square is later restored.
   Center penalties do not add peripheral misses. Continuing an older Wall Break

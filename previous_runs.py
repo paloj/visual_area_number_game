@@ -59,6 +59,8 @@ class PreviousRuns:
 
     @staticmethod
     def mode_name(session):
+        if session.get('sampling')=='wall_break':
+            return 'Wall Break / '+session.get('wall_difficulty','easy').title()
         return {'wall_break':'Wall Break','whole_screen':'Whole screen',
                 'adaptive':'Expand from center','uniform':'Uniform grid'}.get(
                     session.get('sampling'),'Legacy run')

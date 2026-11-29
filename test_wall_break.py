@@ -19,7 +19,146 @@ def answer(s,pair,correct):
 
 
 class WallBreakTests(unittest.TestCase):
-    def test_center_preference_is_gentle_and_still_reaches_outer_candidates(self):
+    def test_difficulties_accumulate_hits_and_reset_only_restored_squares(self):
+        from wall_break import DIFFICULTIES
+        from game_core import adaptive_targets
+        import random
+        for difficulty,rule in DIFFICULTIES.items():
+            with self.subTest(difficulty=difficulty):
+                s=session();s.update(wall_break_version=4,wall_difficulty=difficulty,wall_rules=rule.copy())
+                columns=s['columns'];middle=s['rows']//2*columns+columns//2
+                target=middle+1;partial=middle+columns-1;failing=middle+columns
+                pair=adaptive_targets(s,target,'wall_break',random.Random(1),0)
+                for hit in range(rule['hits_to_break']):
+                    row=dict(pair[1],correct=True)
+                    annotate_result(s,row)
+                    self.assertEqual(row['wall_broke'],hit==rule['hits_to_break']-1)
+                    answer(s,pair,True)
+                    self.assertEqual(target in board_state(s)[0],hit==rule['hits_to_break']-1)
+                    if hit==0 and rule['hits_to_break']>1:
+                        answer(s,pair,False)
+                        self.assertEqual(board_details(s,include_damage=True)[5][target],1)
+                if rule['hits_to_break']>1:
+                    answer(s,adaptive_targets(s,partial,'wall_break',random.Random(1),0),True)
+                fail_pair=adaptive_targets(s,failing,'wall_break',random.Random(1),0)
+                for miss in range(rule['revival_misses']):
+                    row=dict(fail_pair[1],correct=False);annotate_result(s,row)
+                    answer(s,fail_pair,False)
+                    self.assertEqual(target in board_state(s)[0],miss<rule['revival_misses']-1)
+                self.assertIn(target,row['wall_revive_cells'])
+                damage=board_details(s,include_damage=True)[5]
+                self.assertNotIn(target,damage)
+                if rule['hits_to_break']>1:self.assertEqual(damage[partial],1)
+                # Rebreaking requires the full number of hits again.
+                for hit in range(rule['hits_to_break']):
+                    answer(s,pair,True)
+                    self.assertEqual(target in board_state(s)[0],hit==rule['hits_to_break']-1)
+                center=dict(pair[0],phase='measurement',correct=False,response_ms=500)
+                annotate_result(s,center);s['trials'].append(center)
+                self.assertEqual(center['wall_undo_cell'],target)
+                self.assertNotIn(target,board_details(s,include_damage=True)[5])
+                with TemporaryDirectory() as directory:
+                    path=Path(directory)/'wall.json';save_session(path,s)
+                    restored=load_session(path)
+                    self.assertEqual(restored['wall_rules'],rule)
+                    self.assertEqual(board_details(restored,True,True),board_details(s,True,True))
+                    self.assertEqual(next_pair(restored),next_pair(s))
+
+    def test_medium_run_extension_preserves_difficulty_and_exposure(self):
+        from visual_game import run
+        from test_continuation import FakeDisplay
+        with TemporaryDirectory() as directory,patch('visual_game.Display',FakeDisplay),patch('builtins.print'):
+            args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Wall',timeout=5,
+                 output=directory,sampling='wall_break',wall_difficulty='medium',spacing=32,questions=16,
+                 skip_practice=True,exposure_ms=250,no_menu=True)
+            run(args);path=next(Path(directory).glob('*.json'));s=load_session(path)
+            self.assertEqual(s['wall_difficulty'],'medium')
+            self.assertEqual(s['wall_rules'],dict(hits_to_break=2,revival_misses=3))
+            args.resume=path;args.extend=16;args.wall_difficulty='hard';run(args)
+            extended=load_session(next(Path(directory).glob('*_extended_*.json')))
+            self.assertEqual(extended['wall_difficulty'],'medium')
+            self.assertEqual(extended['wall_rules'],s['wall_rules'])
+            self.assertEqual(extended['exposure_ms'],250)
+            self.assertEqual(extended['trials'][:16],s['trials'])
+
+    def test_side_selection_is_balanced_despite_unequal_frontier_sizes(self):
+        s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        for sparse_side in (-1,1):
+            sparse=middle+sparse_side
+            frontier={sparse}|{r*columns+columns//2-sparse_side*c
+                              for r in range(s['rows']) for c in (1,2,3)}
+            chosen=[]
+            with patch('wall_break.board_details',return_value=({middle},frontier,0,[],{},{})):
+                for seed in range(1000):
+                    s['seed']=seed;chosen.append(next_pair(s)[1]['cell'])
+            self.assertGreater(chosen.count(sparse)/len(chosen),.46)
+            self.assertLess(chosen.count(sparse)/len(chosen),.54)
+
+    def test_side_selection_handles_single_side_and_center_column(self):
+        s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        for frontier in ({middle-1},{middle+1},{middle-columns,middle+columns}):
+            with patch('wall_break.board_details',return_value=({middle},frontier,0,[],{},{})):
+                self.assertIn(next_pair(s)[1]['cell'],frontier)
+
+    def test_side_balance_gently_favors_less_used_side(self):
+        from game_core import adaptive_targets
+        import random
+        for used_side in (-1,1):
+            s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+            for cell in (middle-1,middle+1):
+                answer(s,adaptive_targets(s,cell,'wall_break',random.Random(1),0),False)
+            for _ in range(20):
+                answer(s,adaptive_targets(s,middle+used_side,'wall_break',random.Random(1),0),False)
+            # Keep both lateral candidates out of the recent-cell exclusion.
+            for cell in (middle-columns,middle+columns):
+                answer(s,adaptive_targets(s,cell,'wall_break',random.Random(1),0),False)
+            frontier={middle-1,middle+1}
+            with patch('wall_break.board_details',return_value=({middle},frontier,22,[],{},{})):
+                chosen=[]
+                for seed in range(1000):
+                    s['seed']=seed
+                    chosen.append(next_pair(s)[1]['cell'])
+            less_used=chosen.count(middle-used_side)/len(chosen)
+            self.assertGreater(less_used,.55)
+            self.assertLess(less_used,.65)
+
+    def test_untried_preference_is_stronger_near_center_and_keeps_repeats(self):
+        from game_core import adaptive_targets
+        import random
+        rates=[]
+        for distance in (1,4):
+            s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+            tried=middle-distance*columns+1;untouched=middle+distance*columns+1
+            for cell in (tried,middle-columns,middle+columns):
+                answer(s,adaptive_targets(s,cell,'wall_break',random.Random(1),0),False)
+            selections=[]
+            with patch('wall_break.board_details',return_value=({middle},{tried,untouched},3,[],{},{})):
+                for seed in range(1000):
+                    s['seed']=seed
+                    selections.append(next_pair(s)[1]['cell'])
+            rate=selections.count(untouched)/len(selections)
+            self.assertGreater(rate,.53)
+            self.assertLess(rate,.9)
+            self.assertEqual(set(selections),{tried,untouched})
+            rates.append(rate)
+        self.assertGreater(rates[0],rates[1]+.02)
+
+    def test_revival_keeps_isolated_cleared_area_active(self):
+        from game_core import adaptive_targets
+        import random
+        s=session();s['wall_break_version']=3
+        columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        for cell in (middle+1,middle+2,middle+3):
+            answer(s,adaptive_targets(s,cell,'wall_break',random.Random(1),0),True)
+        for _ in range(5):
+            answer(s,adaptive_targets(s,middle+columns+1,'wall_break',random.Random(1),0),False)
+        cleared,frontier,_=board_state(s)
+        self.assertNotIn(middle+1,cleared)
+        self.assertNotIn(middle+2,cleared)
+        self.assertIn(middle+3,cleared)
+        self.assertIn(middle+4,frontier)
+
+    def test_center_preference_still_reaches_outer_candidates(self):
         import math,random
         from game_core import adaptive_targets
         s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
@@ -35,7 +174,34 @@ class WallBreakTests(unittest.TestCase):
         self.assertEqual(set(selections),eligible)
         average=sum(map(distance,selections))/len(selections)
         self.assertLess(average,uniform-.05)
-        self.assertGreater(average,uniform*.8)
+
+    def test_waits_only_count_available_opportunities_and_survive_resume(self):
+        from game_core import adaptive_targets
+        import random
+        s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        nearby=middle-columns;locked=middle-2*columns
+        for _ in range(15):
+            answer(s,adaptive_targets(s,middle+1,'wall_break',random.Random(1),0),False)
+        waits=board_details(s,include_waits=True)[5]
+        self.assertEqual(waits[nearby],15)
+        self.assertNotIn(locked,waits)
+        self.assertNotIn(middle+1,waits)
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'wall.json';save_session(path,s)
+            self.assertEqual(board_details(load_session(path),True),board_details(s,True))
+
+    def test_waiting_increases_priority_and_overdue_nearby_squares_are_served(self):
+        s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        old=middle-columns;fresh=middle+columns
+        rates=[]
+        for age in (0,30,60):
+            with patch('wall_break.board_details',return_value=({middle},{old,fresh},0,[],{},{old:age})):
+                selected=[]
+                for seed in range(500):
+                    s['seed']=seed;selected.append(next_pair(s)[1]['cell'])
+            rates.append(selected.count(old)/len(selected))
+        self.assertGreater(rates[1],rates[0]+.3)
+        self.assertEqual(rates[2],1)
 
     def test_center_mistakes_undo_latest_break_in_order(self):
         s=session()

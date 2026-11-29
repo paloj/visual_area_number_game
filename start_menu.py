@@ -3,6 +3,8 @@ from pathlib import Path
 from game_core import adaptive_layout, question_text
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS
+from wall_break import DIFFICULTIES, rule_summary
+from player_settings import load_preferences,save_preferences,PHYSICAL_FIELDS
 
 MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
 NEW_RUN_MODES = ('adaptive','whole_screen','wall_break')
@@ -39,14 +41,20 @@ class StartMenu:
 
     def __init__(self, display, args):
         self.display, self.args = display, args
-        self.values = dict(name=args.name, exposure=str(args.exposure_ms or 350),
+        self.preferences_path=getattr(args,'preferences_path',None)
+        remembered=load_preferences(self.preferences_path)
+        self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
                            questions=str(args.questions), spacing=str(args.spacing))
         self.skip_practice = args.skip_practice
         self.advanced={**DEFAULTS,**getattr(args,'advanced',{})}
+        if args.name in ('player','',None):self.values['name']=remembered.get('name','player')
+        for key in PHYSICAL_FIELDS:
+            if key in remembered:self.advanced[key]=remembered[key]
         self.mode = getattr(args,'sampling','adaptive')
         if self.mode == 'uniform': self.mode = 'whole_screen'
         self.preference = getattr(args,'sampling_preference','balanced')
         self.pace = getattr(args,'expansion_pace','balanced')
+        self.wall_difficulty = getattr(args,'wall_difficulty','easy')
         sizes = [display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
                  for a in range(10) for b in range(10-a)]
         self.text_size = max(w for w,h in sizes), max(h for w,h in sizes)
@@ -147,17 +155,20 @@ class StartMenu:
             mode_name='Expand from center'
         preference_enabled=self.mode in ('adaptive','whole_screen')
         pace_enabled=self.mode=='adaptive'
+        wall=self.mode=='wall_break'
         for key,text,x,y,w,enabled in [
-            ('mode',mode_name+'  ▾',left,top+67,width,True),
-            ('preference','Coverage: '+PREFERENCE_LABELS[self.preference]+'  ▾'
-             if preference_enabled else 'Coverage: selected by mode',left,top+113,(width-20)//2,preference_enabled),
-            ('pace','Expansion: '+PACE_LABELS[self.pace]+'  ▾'
+            ('mode',mode_name+'  v',left,top+67,width,True),
+            ('wall_difficulty' if wall else 'preference',
+             'Difficulty: '+self.wall_difficulty.title()+'  v' if wall else
+             'Coverage: '+PREFERENCE_LABELS[self.preference]+'  v'
+             if preference_enabled else 'Coverage: selected by mode',left,top+113,(width-20)//2,preference_enabled or wall),
+            ('pace','Expansion: '+PACE_LABELS[self.pace]+'  v'
              if pace_enabled else 'Expansion: not applicable',left+(width+20)//2,top+113,(width-20)//2,pace_enabled)
         ]:
             box=pg.Rect(x,y,w,40); self.controls[key]=box
             pg.draw.rect(d.screen,(35,75,100) if enabled else (24,34,47),box,border_radius=7)
             label(text,x+12,y+10,(225,232,243) if enabled else (110,124,140))
-        label(MODE_DESCRIPTIONS.get(self.mode,'Build a map between saved measurements.'),
+        label(rule_summary(self.wall_difficulty) if wall else MODE_DESCRIPTIONS.get(self.mode,'Build a map between saved measurements.'),
               left,top+158,(160,210,200))
         label('2  Choose how exposure is set',left,top+189,(160,178,200))
         self.toggle = pg.Rect(left, top+218, width-210, 40)
@@ -187,6 +198,9 @@ class StartMenu:
             preview=plan_summary(self.mode,d.width,d.height,self.text_size,int(self.values['questions']),self.preference,self.pace)
         except ValueError:
             preview=('Enter a valid even question budget to preview coverage.','')
+        if wall:
+            preview=(f'{self.wall_difficulty.title()}: '+rule_summary(self.wall_difficulty),
+                     'Cracks accumulate. Center misses restore the latest break. Exposure is separate.')
         label('REVIEW',left,top+496,(160,178,200))
         for i,line in enumerate(preview):label(line,left,top+524+i*26,(160,210,200))
         if self.error:
@@ -221,6 +235,8 @@ class StartMenu:
                 if settings['spacing']<1:raise ValueError('Square size must be positive.')
                 board_layout(self.display.width,self.display.height,*self.text_size,settings['spacing'])
             settings.update(sampling=self.mode,sampling_preference=self.preference,expansion_pace=self.pace,advanced=self.advanced.copy())
+            if self.mode=='wall_break':settings['wall_difficulty']=self.wall_difficulty
+            save_preferences(self.preferences_path,settings['name'],self.advanced)
             self.result=settings
         except ValueError as error:
             self.error = str(error)
@@ -239,6 +255,7 @@ class StartMenu:
         self.cancelled=menu.closed
         if result is not None:
             self.advanced=result
+            save_preferences(self.preferences_path,self.values['name'],self.advanced)
             self.display.configure(result)
             sizes=[self.display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
                    for a in range(10) for b in range(10-a)]
@@ -249,7 +266,9 @@ class StartMenu:
             self.handle_landing(event)
             return
         pg = self.display.pg
-        if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE):
+        if event.type == pg.QUIT:
+            self.cancelled=True
+        elif event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE:
             if self.screen=='setup':
                 self.screen='landing'
             else:
@@ -264,7 +283,7 @@ class StartMenu:
                     if not box.collidepoint(event.pos):continue
                     if key=='pace' and self.mode!='adaptive':continue
                     if key=='preference' and self.mode in ('refine','wall_break'):continue
-                    options=(list(NEW_RUN_MODES) if key=='mode' else
+                    options=(list(DIFFICULTIES) if key=='wall_difficulty' else list(NEW_RUN_MODES) if key=='mode' else
                              list({'preference':PREFERENCE_LABELS,'pace':PACE_LABELS}[key]))
                     setattr(self,key,options[(options.index(getattr(self,key))+1)%len(options)])
                     self.error=''
@@ -323,4 +342,5 @@ class StartMenu:
                 self.display.clock.tick(60)
             return self.result
         finally:
+            save_preferences(self.preferences_path,self.values['name'],self.advanced)
             pg.mouse.set_visible(False)
