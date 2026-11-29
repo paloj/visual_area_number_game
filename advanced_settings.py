@@ -119,6 +119,13 @@ class AdvancedMenu:
             elif event.key==pg.K_TAB:
                 keys=[k for k,_ in FIELDS];step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
                 self.active=keys[(keys.index(self.active)+step)%len(keys)];self.replace=True
+            elif event.key in (pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):
+                keys=[key for key,_ in FIELDS];index=keys.index(self.active)
+                if event.key==pg.K_UP:index=(index-2)%len(keys)
+                elif event.key==pg.K_DOWN:index=(index+2)%len(keys)
+                elif event.key==pg.K_LEFT:index=(index-1)%len(keys)
+                else:index=(index+1)%len(keys)
+                self.active=keys[index];self.replace=True
             elif event.key==pg.K_a and getattr(event,'mod',0)&pg.KMOD_CTRL:self.replace=True
             elif event.key==pg.K_BACKSPACE:
                 self.values[self.active]='' if self.replace else self.values[self.active][:-1];self.replace=False

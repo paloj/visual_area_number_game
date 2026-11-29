@@ -170,6 +170,23 @@ class DisplayTests(unittest.TestCase):
         self.assertTrue(menu.result['skip_practice'])
         self.assertEqual(menu.result['questions'],480)
 
+    def test_menu_arrow_navigation_selects_landing_items_and_fields(self):
+        from start_menu import StartMenu
+        pg=self.display.pg
+        args=SimpleNamespace(name='player',exposure_ms=250,questions=400,spacing=32,
+                             skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(self.display,args);menu.draw_landing()
+        menu.handle_landing(pg.event.Event(pg.KEYDOWN,key=pg.K_DOWN))
+        self.assertEqual(menu.landing_selected,1)
+        with patch.object(menu,'open_history') as history:
+            menu.handle_landing(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+            history.assert_called_once_with()
+        menu.screen='setup';menu.draw()
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RIGHT))
+        self.assertEqual(menu.active,'exposure')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_DOWN))
+        self.assertEqual(menu.active,'spacing')
+
     def test_menu_invalid_values_and_quit(self):
         from start_menu import StartMenu
         pg = self.display.pg

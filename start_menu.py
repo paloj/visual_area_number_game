@@ -61,6 +61,8 @@ class StartMenu:
         self.quit = None
         self.screen = 'setup'
         self.landing_buttons = {}
+        self.landing_actions = ('new','previous','advanced','quit')
+        self.landing_selected = 0
 
     def draw_landing(self):
         d, pg = self.display, self.display.pg
@@ -86,12 +88,12 @@ class StartMenu:
         for index,(key,title,description) in enumerate(items):
             y=top+112+index*82
             box=pg.Rect(left,y,width,66);self.landing_buttons[key]=box
-            primary=key=='new'
+            primary=index==self.landing_selected
             pg.draw.rect(d.screen,(38,121,111) if primary else (29,42,60),box,border_radius=7)
-            pg.draw.rect(d.screen,(90,185,215) if primary else (66,82,102),box,2,border_radius=7)
+            pg.draw.rect(d.screen,(130,220,240) if primary else (66,82,102),box,2,border_radius=7)
             label(title,left+18,y+10)
             label(description,left+18,y+39,(185,202,216),True)
-        label('Keyboard: Enter = start a new run  •  P = previous runs  •  Esc = exit',
+        label('Keyboard: Up/Down selects  •  Enter opens  •  P = previous runs  •  Esc = exit',
               left,top+458,(160,178,200),True)
         pg.display.flip()
 
@@ -102,9 +104,16 @@ class StartMenu:
         elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
             action=next((key for key,box in self.landing_buttons.items()
                          if box.collidepoint(event.pos)),None)
+            if action:
+                self.landing_selected=self.landing_actions.index(action)
             self.activate_landing(action)
         elif event.type==pg.KEYDOWN:
-            if event.key in (pg.K_RETURN,pg.K_KP_ENTER,pg.K_n):self.activate_landing('new')
+            if event.key in (pg.K_UP,pg.K_DOWN):
+                step=-1 if event.key==pg.K_UP else 1
+                self.landing_selected=(self.landing_selected+step)%len(self.landing_actions)
+            elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):
+                self.activate_landing(self.landing_actions[self.landing_selected])
+            elif event.key==pg.K_n:self.activate_landing('new')
             elif event.key==pg.K_p:self.activate_landing('previous')
             elif event.key==pg.K_s:self.activate_landing('advanced')
 
@@ -278,6 +287,15 @@ class StartMenu:
                 direction = -1 if getattr(event,'mod',0) & pg.KMOD_SHIFT else 1
                 self.active = keys[(keys.index(self.active)+direction)%len(keys)]
                 self.replace = True
+            elif event.key in (pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):
+                keys=[key for key,_ in self.fields]
+                index=keys.index(self.active)
+                if event.key==pg.K_UP: index=(index-2)%len(keys)
+                elif event.key==pg.K_DOWN: index=(index+2)%len(keys)
+                elif event.key==pg.K_LEFT: index=(index-1)%len(keys)
+                else: index=(index+1)%len(keys)
+                self.active=keys[index]
+                self.replace=True
             elif event.key == pg.K_p and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.skip_practice = not self.skip_practice
             elif event.key == pg.K_a and getattr(event,'mod',0) & pg.KMOD_CTRL:
