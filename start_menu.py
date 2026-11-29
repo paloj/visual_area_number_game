@@ -2,7 +2,7 @@
 from pathlib import Path
 from game_core import adaptive_layout, question_text
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
-from advanced_settings import AdvancedMenu, DEFAULTS
+from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
 from wall_break import DIFFICULTIES, rule_summary
 from player_settings import load_preferences,save_preferences,ADVANCED_FIELDS
 
@@ -46,6 +46,8 @@ class StartMenu:
         self.display, self.args = display, args
         self.preferences_path=getattr(args,'preferences_path',None)
         remembered=load_preferences(self.preferences_path)
+        self.key_bindings=remembered.get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
+        self.display.key_bindings=self.key_bindings
         self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
                            questions=str(args.questions), spacing=str(args.spacing))
         self.skip_practice = args.skip_practice
@@ -244,7 +246,7 @@ class StartMenu:
             if self.mode=='wall_break':
                 settings['wall_difficulty']=self.wall_difficulty
                 settings.pop('questions',None)
-            save_preferences(self.preferences_path,settings['name'],self.advanced)
+            save_preferences(self.preferences_path,settings['name'],self.advanced,self.key_bindings)
             self.result=settings
         except ValueError as error:
             self.error = str(error)
@@ -258,12 +260,14 @@ class StartMenu:
 
     def open_advanced(self):
         from advanced_settings import AdvancedMenu
-        menu=AdvancedMenu(self.display,self.advanced)
+        menu=AdvancedMenu(self.display,self.advanced,self.key_bindings)
         result=menu.show()
         self.cancelled=menu.closed
         if result is not None:
             self.advanced=result
-            save_preferences(self.preferences_path,self.values['name'],self.advanced)
+            self.key_bindings=menu.key_bindings
+            self.display.key_bindings=self.key_bindings
+            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings)
             self.display.configure(result)
             sizes=[self.display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
                    for a in range(10) for b in range(10-a)]
@@ -352,5 +356,5 @@ class StartMenu:
                 self.display.clock.tick(60)
             return self.result
         finally:
-            save_preferences(self.preferences_path,self.values['name'],self.advanced)
+            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings)
             pg.mouse.set_visible(False)

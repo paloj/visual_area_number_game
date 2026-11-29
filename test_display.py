@@ -213,6 +213,40 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(trial.call_args_list[0],trial.call_args_list[1])
         paused.assert_called_once_with(True)
 
+    def test_remapped_answer_and_pause_keys(self):
+        from game_core import PauseGame
+        from advanced_settings import DEFAULT_KEY_BINDINGS
+        pg = self.display.pg
+        self.display.key_bindings = {**DEFAULT_KEY_BINDINGS,'answer_1':'j','pause':'o','heatmap':'k'}
+        row = self.run_trial([pg.K_j])
+        self.assertEqual(row['response'], 1)
+        self.assertEqual(self.run_trial([pg.K_z])['outcome'], 'timeout')
+        self.assertEqual(self.run_trial([pg.K_KP5])['response'], 5)
+        for key, opens in ((pg.K_o, False), (pg.K_k, True)):
+            pg.event.clear()
+            pg.event.post(pg.event.Event(pg.KEYDOWN, key=key))
+            with self.assertRaises(PauseGame) as caught:
+                self.display.events()
+            self.assertEqual(caught.exception.open_report, opens)
+        pg.event.clear()
+        pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_p))
+        self.display.events()
+
+    def test_key_mapping_menu_rejects_conflicts_and_reserved_keys(self):
+        from advanced_settings import KeyMappingMenu, DEFAULT_KEY_BINDINGS
+        pg = self.display.pg
+        menu = KeyMappingMenu(self.display, DEFAULT_KEY_BINDINGS)
+        menu.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_x))
+        self.assertEqual(menu.bindings['answer_1'], 'z')
+        self.assertIn('already used', menu.error)
+        menu.selected = 'pause'
+        menu.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_m))
+        self.assertEqual(menu.bindings['pause'], 'p')
+        self.assertIn('reserved', menu.error)
+        menu.handle(pg.event.Event(pg.KEYDOWN, key=pg.K_j))
+        menu.apply()
+        self.assertEqual(menu.result['pause'], 'j')
+
     def test_pause_menu_report_keeps_paused_and_buttons_work(self):
         from pause_menu import PauseMenu
         pg = self.display.pg

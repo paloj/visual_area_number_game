@@ -13,7 +13,8 @@ from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
                        make_schedule, measured_trials, question, save_session,
                        write_heatmap, export_heatmaps, question_text, session_question, QuitGame, PauseGame, ReturnToMenu)
 from sampling_modes import whole_screen_plan, whole_screen_schedule
-from advanced_settings import DEFAULTS, validate as validate_advanced, rgb
+from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label
+from player_settings import load_key_bindings
 from timing import display_metadata, assess_refresh, exposure_plan, trial_quality
 
 PRACTICE_DURATIONS = [1000, 750, 500, 350, 250, 150]
@@ -44,6 +45,7 @@ class Display:
         self.clock = pygame.time.Clock()
         self.on_pause = None
         self.advanced=DEFAULTS.copy()
+        self.key_bindings=dict(DEFAULT_KEY_BINDINGS)
         self.timing=dict(sync_verified=False,frame_ms=None,timing_status='not_checked')
         self.timing_history_index=0
         self.wall_session=None
@@ -56,6 +58,16 @@ class Display:
         self.digit_keys.update({getattr(pygame, f'K_KP{n}'): n for n in range(10)})
         pygame.mouse.set_visible(False)
 
+    def action_for_key(self, key):
+        return next((action for action, letter in self.key_bindings.items()
+                     if getattr(self.pg, 'K_' + letter) == key), None)
+
+    def answer_for_key(self, key):
+        if key in self.digit_keys:
+            return self.digit_keys[key]
+        action = self.action_for_key(key)
+        return int(action.split('_')[1]) if action and action.startswith('answer_') else None
+
     def events(self):
         pg = self.pg
         events = pg.event.get()
@@ -64,8 +76,8 @@ class Display:
                 raise ReturnToMenu
             if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key==pg.K_ESCAPE):
                 raise PauseGame
-            if event.type == pg.KEYDOWN and event.key in (pg.K_p, pg.K_h):
-                raise PauseGame(open_report=event.key == pg.K_h)
+            if event.type == pg.KEYDOWN and self.action_for_key(event.key) in ('pause', 'heatmap'):
+                raise PauseGame(open_report=self.action_for_key(event.key) == 'heatmap')
             # Pause and retry instead of including time spent outside the game.
             if event.type == pg.WINDOWFOCUSLOST:
                 raise PauseGame
@@ -230,8 +242,8 @@ class Display:
                     continue
                 if elapsed >= timeout_ms:
                     continue
-                if event.key in self.digit_keys:
-                    response = self.digit_keys[event.key]
+                response = self.answer_for_key(event.key)
+                if response is not None:
                     outcome = "answer"
                 elif event.key == pg.K_SPACE:
                     outcome = "unsure"
@@ -283,7 +295,8 @@ def practice(display, session, path):
         if len(rows) < PRACTICE_COUNT:
             display.message([f"Central practice: {duration} ms exposure",
                              "Keep looking at the center. Answer with 0-9. Z means zero.",
-                             "Space = couldn't tell. Esc = save and return to menu. P = pause.",
+                             "Space = couldn't tell. Esc = save and return to menu. "
+                             f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} = pause.",
                              "Press Space to begin."])
         while len(rows) < PRACTICE_COUNT:
             practice_index=sum(t['phase']=='practice' for t in session['trials'])
@@ -411,6 +424,7 @@ def _run_once(args):
     try:
         display = Display(args.windowed, (session["width"], session["height"])
                           if session and args.windowed else None)
+        display.key_bindings = load_key_bindings(Path(args.output)/'player_settings.json')
         if session:
             if hasattr(display,'configure'):
                 display.configure(session.get('advanced',{**DEFAULTS,'font_size':session.get('font_size',32)}))
@@ -524,7 +538,9 @@ def _run_once(args):
                          ("Z means zero (Z+4 = 4). Answers are 1-9; there are no Z+Z questions."
                           if session.get('question_pool') in ('balanced_z_v1','answer_balanced_z_v2') else
                           "Z represents zero. Use the normal number keys to answer."),
-                         "P pauses. H opens your heatmap. Esc returns to the menu here, or pauses during play.",
+                         f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} pauses. "
+                         f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'heatmap')} opens your heatmap. "
+                         "Esc returns to the menu here, or pauses during play.",
                          "Switching away from the game pauses it automatically.",
                          "Use the same screen, seating distance and posture when resuming.",
                          "Press Space to continue."])

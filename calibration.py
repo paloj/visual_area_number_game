@@ -6,6 +6,7 @@ import math
 import random
 from game_core import layout, session_question, save_session
 from timing import calibration_durations, exposure_plan
+from advanced_settings import DEFAULT_KEY_BINDINGS, key_label
 
 DURATIONS = [150, 250, 350, 500, 750, 1000]
 MAX_REJECTED_PAIRS = 8
@@ -103,7 +104,7 @@ def calibrate(display, session, path):
                          f'Questions alternate center and {state["radius_px"]} pixels away in eight directions.',
                          'Keep looking at the center. Do not follow the flashes with your eyes.',
                          'Answer with 1-9; Space means you could not tell.',
-                         'Esc saves calibration and returns to the main menu. P opens the pause menu.',
+                         f"Esc saves calibration and returns to the main menu. {key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} opens the pause menu.",
                          f'{count-len(rows)-len(pending)} questions remaining in this block. Press Space to begin.'])
         directions = list(range(8))
         random.Random(f'{session["seed"]}:calibration:{block_id}').shuffle(directions)

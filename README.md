@@ -47,6 +47,12 @@ starts. Esc returns from setup to the main menu without creating a session.
   saved color choices remain intact. The preview draws cracks behind the question.
 - Optional viewing distance and physical screen width in centimeters. These are
   saved notes, not an automatic visual-angle conversion.
+- **Key mappings...** (K) opens a submenu to rebind the answer keys 1-9, Pause, and
+  Heatmap to letter keys. Defaults: Z=1, X=2, C=3, A=4, S=5, D=6, Q=7, W=8, E=9,
+  P=pause, H=heatmap. Each letter may be used once; Pause and Heatmap cannot be M or Q
+  (the pause screen reserves them). The number row and numpad always answer 0-9.
+  Its own Defaults button restores the key layout. Saved under `key_bindings` in
+  `player_settings.json`.
 
 All applied settings are stored in the session JSON; resumed and extended runs
 use their saved settings. Advanced settings affect new runs, not a selected old map.
@@ -394,10 +400,12 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 
 ## Controls and recording
 
-- **0-9**, including numpad: answer.
+- **0-9**, including numpad: answer. The answer keys 1-9 can also be remapped to
+  letters in Advanced settings > Key mappings (default Z=1 through E=9, for keyboards
+  without a numpad).
 - **Space during a question:** couldn't tell (recorded as `unsure`, incorrect).
 - **Space on an instruction/break screen:** continue.
-- **P:** pause at any time during practice or the measured test.
+- **P** (remappable): pause at any time during practice or the measured test.
 - **Esc on pre-game intro screens:** return to the main menu, including when practice
   is skipped. The unstarted run is saved without adding answers.
 - **Esc during calibration:** save completed calibration answers and return directly
@@ -407,7 +415,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
   menu** or press **M**. The current run is saved for Previous runs > Continue;
   an interrupted question is not counted. This also works during calibration and
   Wall Break. Quitting is available from the pause menu or main menu.
-- **H:** pause, generate the current heatmap, and open it in your browser.
+- **H** (remappable): pause, generate the current heatmap, and open it in your browser.
 - The pause screen has clickable **Continue**, **Generate and open heatmap**, and
   **Save and exit** buttons. P, Space, or Enter continues. H generates a report.
 - **Esc during play / close window:** open the pause menu. During the display timing

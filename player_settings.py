@@ -2,7 +2,7 @@
 import json
 import os
 from pathlib import Path
-from advanced_settings import validate, DEFAULTS
+from advanced_settings import validate, DEFAULTS, validate_key_bindings, DEFAULT_KEY_BINDINGS
 
 ADVANCED_FIELDS=tuple(DEFAULTS)
 
@@ -19,17 +19,26 @@ def load_preferences(path):
         if key in data:
             try:result[key]=validate({key:data[key]})[key]
             except (ValueError,TypeError):pass
+    if 'key_bindings' in data:
+        try:result['key_bindings']=validate_key_bindings(data['key_bindings'])
+        except (ValueError,TypeError,AttributeError):pass
     # Individually valid values can still conflict, such as text matching the background.
     try:validate({**DEFAULTS,**{k:v for k,v in result.items() if k in DEFAULTS}})
     except ValueError:result={k:v for k,v in result.items() if k not in DEFAULTS}
     return result
 
 
-def save_preferences(path,name,advanced):
+def load_key_bindings(path):
+    return load_preferences(path).get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
+
+
+def save_preferences(path,name,advanced,key_bindings=None):
     if path is None:return
     data=dict(version=1,name=name.strip()[:40] or 'player',
-              **{key:advanced.get(key,DEFAULTS[key]) for key in ADVANCED_FIELDS})
+              **{key:advanced.get(key,DEFAULTS[key]) for key in ADVANCED_FIELDS},
+              key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS))
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')
     os.replace(temporary,path)
+

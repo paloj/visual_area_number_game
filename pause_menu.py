@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import webbrowser
 
 from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
+from advanced_settings import key_label
 
 
 class PauseMenu:
@@ -43,8 +44,8 @@ class PauseMenu:
         from wall_timer import play_stats_text
         label(play_stats_text(self.session) if wall else
               'An interrupted question restarts when you continue.',top+77,(160,178,200))
-        for i,(action,title) in enumerate((('resume','Continue  [P / Space / Esc]'),
-                                         ('heatmap','View heatmap  [H]'),
+        for i,(action,title) in enumerate((('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Esc]'),
+                                         ('heatmap',f'View heatmap  [{key_label(self.display.key_bindings,"heatmap")}]'),
                                          ('menu','Return to main menu  [M]'),
                                          ('quit','Save and exit  [Q]'))):
             box = pg.Rect(left,top+125+i*65,760,50)
@@ -61,14 +62,13 @@ class PauseMenu:
         if event.type == pg.QUIT:
             action = 'quit'
         elif event.type == pg.KEYDOWN:
-            if event.key in (pg.K_p,pg.K_SPACE,pg.K_RETURN):
+            bound = self.display.action_for_key(event.key)
+            if event.key in (pg.K_SPACE,pg.K_RETURN,pg.K_ESCAPE) or bound == 'pause':
                 action = 'resume'
-            elif event.key == pg.K_h:
+            elif bound == 'heatmap':
                 action = 'heatmap'
             elif event.key == pg.K_m:
                 action = 'menu'
-            elif event.key==pg.K_ESCAPE:
-                action='resume'
             elif event.key==pg.K_q:
                 action = 'quit'
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
