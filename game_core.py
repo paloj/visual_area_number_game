@@ -487,6 +487,8 @@ def save_session(path, session):
 
 def load_session(path):
     session = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(session, dict):
+        raise ValueError("Unsupported session format (expected a JSON object)")
     if session.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("Unsupported session format (legacy CSV files cannot be resumed)")
     return session
