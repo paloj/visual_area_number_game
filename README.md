@@ -261,9 +261,13 @@ keeps that run's original sampler. The additional count includes central trials.
 The menu suggests **350 ms** when no exposure was supplied. This value is used only
 when Skip practice is checked; otherwise practice selects the exposure. Exposure
 stays fixed for the run, so locations can be compared at the same duration.
-The launcher requires the project's `.venv` (already installed on this computer).
+The easiest way to set up on another computer is to double-click **`Install Game.bat`**.
+It finds Python 3.10+, creates `.venv` if needed (or rebuilds it if it was copied from
+another machine), and installs the requirements. Then start the game with
+**`Start Game.cmd`**.
+
 Always run the game and tests with `.\.venv\Scripts\python.exe`, not with a bare `python`:
-other Python installations may not have Pygame.
+other Python installations may not have Pygame. Manual equivalent:
 
 ```powershell
 python -m venv .venv
