@@ -2,6 +2,7 @@
 import random
 import math
 from game_core import layout, measured_trials, adaptive_targets
+from advanced_settings import rgb
 
 
 DIFFICULTIES = {
@@ -185,7 +186,7 @@ def next_pair(session):
     return adaptive_targets(session,chosen,'wall_break',rng,count)
 
 
-def draw_cracks(pg,surface,box,hits):
+def draw_cracks(pg,surface,box,hits,color=(205,226,230)):
     # Fixed geometry avoids visual flicker and random-number consumption.
     paths=[[(.15,.08),(.38,.30),(.30,.48),(.53,.62)],
            [(.53,.62),(.70,.48),(.86,.55),(.96,.40)],
@@ -194,11 +195,12 @@ def draw_cracks(pg,surface,box,hits):
     for path in paths[:hits]:
         points=[(round(box.x+x*box.width),round(box.y+y*box.height)) for x,y in path]
         pg.draw.lines(surface,(9,14,20),False,points,4)
-        pg.draw.lines(surface,(205,226,230),False,points,2)
+        pg.draw.lines(surface,color,False,points,2)
 
 
 def draw_board(display,session):
     pg=display.pg;columns,rows=layout(session);step=session['spacing']
+    crack_color=rgb(display.advanced['wall_crack_hex'])
     cleared,frontier,attempts,_,mistakes,damage=board_details(session,include_damage=True)
     for cell in range(columns*rows):
         if cell in cleared:continue
@@ -207,7 +209,7 @@ def draw_board(display,session):
         fill,border=square_colors(mistakes.get(cell,0),cell in frontier)
         pg.draw.rect(display.screen,fill,box,border_radius=3)
         pg.draw.rect(display.screen,border,box,1,border_radius=3)
-        if damage.get(cell,0):draw_cracks(pg,display.screen,box,damage[cell])
+        if damage.get(cell,0):draw_cracks(pg,display.screen,box,damage[cell],crack_color)
     total=columns*rows-1;score=len(cleared)-1
     label=f'WALL BREAK / {session.get("wall_difficulty","easy").upper()}   {score}/{total} cleared ({score/total:.0%})   {attempts} attempts   P: pause'
     surface=display.ui_font.render(label,True,(210,226,235))

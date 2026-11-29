@@ -3,12 +3,13 @@ import re
 
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
-              viewing_distance_cm='',monitor_width_cm='')
+              wall_crack_hex='#CDE2E6',viewing_distance_cm='',monitor_width_cm='')
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
         ('calibration_radius_px','Calibration distance (pixels)'),('font_size','Question font size (pixels)'),
         ('background_hex','Background #RRGGBB'),('text_hex','Question text #RRGGBB'),
-        ('fixation_hex','Fixation cross #RRGGBB'),('viewing_distance_cm','Viewing distance (cm, optional)'),
+        ('fixation_hex','Fixation cross #RRGGBB'),('wall_crack_hex','Wall break crack #RRGGBB'),
+        ('viewing_distance_cm','Viewing distance (cm, optional)'),
         ('monitor_width_cm','Visible screen width (cm, optional)')]
 
 
@@ -19,7 +20,7 @@ def validate(values):
         try:result[key]=int(result[key])
         except (ValueError,TypeError):raise ValueError(f'{dict(FIELDS)[key]} must be a whole number.')
         if not lo<=result[key]<=hi:raise ValueError(f'{dict(FIELDS)[key]}: enter {lo}-{hi}.')
-    for key in ('background_hex','text_hex','fixation_hex'):
+    for key in ('background_hex','text_hex','fixation_hex','wall_crack_hex'):
         color=str(result[key]).strip()
         if not re.fullmatch(r'#?[0-9a-fA-F]{6}',color):raise ValueError('Colors need six hex digits, such as #F5F5F5.')
         result[key]='#'+color.lstrip('#').upper()
@@ -53,7 +54,7 @@ class AdvancedMenu:
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('ADVANCED SETTINGS',left,top)
-        label('Settings are saved with each run. Existing runs keep their original values.',
+        label('Settings are remembered for new runs. Existing runs keep their original values.',
               left,top+35,(160,178,200))
         sections=[
             ('TIMING AND CALIBRATION',
@@ -61,10 +62,10 @@ class AdvancedMenu:
              FIELDS[:4],top+75),
             ('APPEARANCE',
              'These settings affect question visibility and task difficulty.',
-             FIELDS[4:7],top+285),
+             FIELDS[4:8],top+285),
             ('PHYSICAL DISPLAY NOTES',
              'Optional notes only; they do not automatically convert pixels to visual angle.',
-             FIELDS[7:],top+470),
+             FIELDS[8:],top+470),
         ]
         for heading,description,fields,section_top in sections:
             label(heading,left,section_top,(160,210,200))

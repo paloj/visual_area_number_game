@@ -232,7 +232,9 @@ keeps that run's original sampler. The additional count includes central trials.
 The menu suggests **350 ms** when no exposure was supplied. This value is used only
 when Skip practice is checked; otherwise practice selects the exposure. Exposure
 stays fixed for the run, so locations can be compared at the same duration.
-The launcher requires the environment below (already installed on this computer).
+The launcher requires the project's `.venv` (already installed on this computer).
+Always run the game and tests with `.\.venv\Scripts\python.exe`, not with a bare `python`:
+other Python installations may not have Pygame.
 
 ```powershell
 python -m venv .venv
@@ -241,7 +243,7 @@ python -m venv .venv
 ```
 
 Python 3.10+ is required. The revised game uses Pygame; it does not require OpenCV
-or NumPy. A local `.venv` has been prepared during development.
+or NumPy. The `.venv` in this folder is the project environment.
 
 To **skip practice**, add `--skip-practice`. This uses a fixed **150 ms** exposure
 (the duration used in your recent runs). Choose another duration with `--exposure-ms`:
@@ -432,7 +434,7 @@ frontier does not prove that everything beyond it is invisible. Small or disconn
 successful regions can still be missed. Colored tiles mark sampled locations rather
 than measuring every point within their area.
 
-Run automated checks:
+Run automated checks with the project's `.venv` (not a global Python):
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v

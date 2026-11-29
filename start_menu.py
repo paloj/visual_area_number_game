@@ -4,7 +4,7 @@ from game_core import adaptive_layout, question_text
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS
 from wall_break import DIFFICULTIES, rule_summary
-from player_settings import load_preferences,save_preferences,PHYSICAL_FIELDS
+from player_settings import load_preferences,save_preferences,ADVANCED_FIELDS
 
 MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
 NEW_RUN_MODES = ('adaptive','whole_screen','wall_break')
@@ -48,7 +48,7 @@ class StartMenu:
         self.skip_practice = args.skip_practice
         self.advanced={**DEFAULTS,**getattr(args,'advanced',{})}
         if args.name in ('player','',None):self.values['name']=remembered.get('name','player')
-        for key in PHYSICAL_FIELDS:
+        for key in ADVANCED_FIELDS:
             if key in remembered:self.advanced[key]=remembered[key]
         self.mode = getattr(args,'sampling','adaptive')
         if self.mode == 'uniform': self.mode = 'whole_screen'
