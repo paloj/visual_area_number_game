@@ -106,44 +106,45 @@ class PreviousRuns:
     def draw(self):
         d,pg=self.display,self.display.pg
         d.clear()
-        left,top=(d.width-820)//2,max(10,(d.height-680)//2)
+        s=d.px
+        left,top=(d.width-s(820))//2,max(s(10),(d.height-s(680))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('PREVIOUS RUNS',left,top)
         label('Select a run, then choose what to do with it. Continue keeps the original file.',
-              left,top+35,(160,178,200))
+              left,top+s(35),(160,178,200))
         offset=(self.selected//6)*6
         self.boxes={}
-        for index,(path,s) in enumerate(self.runs[offset:offset+6],offset):
-            y=top+80+(index-offset)*55
-            box=pg.Rect(left,y,820,49);self.boxes[index]=box
-            pg.draw.rect(d.screen,(35,90,105) if index==self.selected else (29,42,60),box,border_radius=5)
+        for index,(path,session) in enumerate(self.runs[offset:offset+6],offset):
+            y=top+s(80)+(index-offset)*s(55)
+            box=pg.Rect(left,y,s(820),s(49));self.boxes[index]=box
+            pg.draw.rect(d.screen,(35,90,105) if index==self.selected else (29,42,60),box,border_radius=s(5))
             updated=''
             try:
                 updated=datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M')
             except OSError:
                 pass
-            summary=(f'{s.get("player","player")} — {self.mode_name(s)} — '
-                     f'{progress_text(s)}')
-            detail=(f'{self.status_name(s)} | {self.exposure_name(s)} | {updated} | '
+            summary=(f'{session.get("player","player")} — {self.mode_name(session)} — '
+                     f'{progress_text(session)}')
+            detail=(f'{self.status_name(session)} | {self.exposure_name(session)} | {updated} | '
                     f'{path.name}')
-            if s.get('sampling')=='wall_break' and 'wall_active_play_seconds' in s:
+            if session.get('sampling')=='wall_break' and 'wall_active_play_seconds' in session:
                 from wall_timer import play_stats_text
-                detail=f'{self.status_name(s)} | {play_stats_text(s)} | {self.exposure_name(s)}'
-            label(summary[:76],left+12,y+6)
-            label(detail[:88],left+12,y+28,(160,178,200))
+                detail=f'{self.status_name(session)} | {play_stats_text(session)} | {self.exposure_name(session)}'
+            label(summary[:76],left+s(12),y+s(6))
+            label(detail[:88],left+s(12),y+s(28),(160,178,200))
         if not self.runs:
-            label('No saved sessions yet.',left,top+100)
+            label('No saved sessions yet.',left,top+s(100))
         selected_session=self.runs[self.selected][1] if self.runs else {}
         wall=selected_session.get('sampling')=='wall_break'
-        self.amount=pg.Rect(left,top+460,820,0 if wall else 40)
+        self.amount=pg.Rect(left,top+s(460),s(820),0 if wall else s(40))
         if wall:
             self.editing=False
-            label('No question limit. Continue until the board is cleared.',left,top+430)
+            label('No question limit. Continue until the board is cleared.',left,top+s(430))
         else:
-            label('Additional measured questions for a copy (includes center trials)',left,top+430)
-            pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=5)
-            label(self.extra,left+12,top+470)
+            label('Additional measured questions for a copy (includes center trials)',left,top+s(430))
+            pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=s(5))
+            label(self.extra,left+s(12),top+s(470))
         self.actions={}
         unavailable_reason=''
         for i,(key,title,subtitle) in enumerate((
@@ -151,17 +152,17 @@ class PreviousRuns:
             ('extend','Extend','Create a copy with more questions'),
             ('fill','Fill gaps','Create an adaptive gap-filling copy')
         )):
-            box=pg.Rect(left+i*280,top+525,260,48);self.actions[key]=box
+            box=pg.Rect(left+i*s(280),top+s(525),s(260),s(48));self.actions[key]=box
             available,reason=self.availability(selected_session,key) if self.runs else (False,'No saved runs found.')
             if not available and not unavailable_reason:unavailable_reason=reason
-            pg.draw.rect(d.screen,(38,121,111) if available else (33,39,48),box,border_radius=5)
-            label(title,box.x+14,box.y+7,(225,232,243) if available else (118,127,139))
-            label(subtitle,box.x+14,box.y+28,(185,202,216) if available else (92,102,116))
-        self.back_box=pg.Rect(left,top+590,160,40)
-        pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=5)
-        label('Back',left+18,top+600)
+            pg.draw.rect(d.screen,(38,121,111) if available else (33,39,48),box,border_radius=s(5))
+            label(title,box.x+s(14),box.y+s(7),(225,232,243) if available else (118,127,139))
+            label(subtitle,box.x+s(14),box.y+s(28),(185,202,216) if available else (92,102,116))
+        self.back_box=pg.Rect(left,top+s(590),s(160),s(40))
+        pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=s(5))
+        label('Back',left+s(18),top+s(600))
         message=self.error or unavailable_reason or f'Up/down or mouse wheel selects runs. {len(self.runs)} saved runs.'
-        label(message,left,top+650,(255,160,140) if self.error else (160,178,200))
+        label(message,left,top+s(650),(255,160,140) if self.error else (160,178,200))
         pg.display.flip()
 
     def handle(self,event):

@@ -112,6 +112,7 @@ starts. Esc returns from setup to the main menu without creating a session.
 - Auto pause every N questions (default 48; 0 = never). Breaks happen at these
   intervals in every game mode; the break screen reports recent center accuracy.
 - Calibration distance from fixation and question font size.
+- Fixation cross arm length in pixels (default 5, matching earlier runs).
 - Background, question text, fixation, and Wall Break crack colors as six-digit hex values, with
   or without `#`. A preview is shown. Invisible same-color combinations are rejected.
 - Wall Break crack opacity from 0% (hidden) to 100% (solid), applied to both the
@@ -651,6 +652,28 @@ selected test mode, or saved trials. A currently selected mode remains available
 even if its group is hidden, until you explicitly choose another mode. Continue,
 Results, Customize and Exit remain accessible, including results from hidden modes.
 Technical tabs and Wall Break appearance fields follow the relevant feature groups.
+
+#### Screen size and menu size
+
+Menus and messages size themselves for the screen. Up to 1200 pixels of screen
+height (1080p, 1920×1200, 1366×768, 1280×720 and similar) they look exactly as
+before. Taller screens scale up in quarter steps (1440p ×1.25, 4K ×2, 8K ×4), and
+screens too small for the menus scale down (down to ×0.5). **Customize > Interface >
+Menu size** (U) overrides this with 50%–400%; it is applied immediately, is never
+larger than the screen can hold, and is a display preference only: it is not saved in
+sessions and never changes results. Use 100% to keep the pre-scaling look on a tall screen.
+
+The question size, neighbor spacing, calibration distance and fixation cross are
+measurement settings and are **never** scaled automatically, because they define what
+was tested. On screens taller than 1200 pixels the new-run setup offers
+*Use N px text* (Ctrl+U) once per screen resolution: it sets all four to the same share
+of the screen height as the defaults have on 1080p (4K: 64 px text, 64 px spacing, 192 px
+calibration distance, 10 px fixation arms). **Keep** leaves them as they are. Neither
+choice touches saved runs, and a run changes only when you start a new one with the
+suggested sizes. Different sizes or resolutions are different setups, so such runs are
+not combined with earlier ones in results comparisons.
+On very small screens or with very large text, a mode that cannot fit (such as Wall
+Break) is skipped when choosing a mode and explained instead of failing at Start.
 
 **Sharing tools** exposes browser/OBS setup; **Live updates** controls the background
 service. Either can be enabled without the other. The gameplay screen remains free

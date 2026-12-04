@@ -43,7 +43,8 @@ class PauseMenu:
     def draw(self):
         d, pg = self.display, self.display.pg
         d.clear()
-        left, top = (d.width-760)//2, (d.height-590)//2
+        s=d.px
+        left, top = (d.width-s(760))//2, (d.height-s(590))//2
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
         wall=self.session.get('sampling')=='wall_break'
@@ -53,20 +54,20 @@ class PauseMenu:
             from game_core import layout
             cleared,_,attempts=board_state(self.session)
             columns,rows=layout(self.session);total=columns*rows-1;score=len(cleared)-1
-            label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} peripheral attempts',top+40)
+            label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} peripheral attempts',top+s(40))
         else:
-            label(progress_text(self.session)+' — safely saved',top+40)
+            label(progress_text(self.session)+' — safely saved',top+s(40))
         from wall_timer import play_stats_text
         label(play_stats_text(self.session) if wall else
-              'A pause during a peripheral question counts it as missed.',top+77,(160,178,200))
+              'A pause during a peripheral question counts it as missed.',top+s(77),(160,178,200))
         self.buttons={}
         for i,(action,title) in enumerate(self.menu_items()):
-            box = pg.Rect(left,top+125+i*60,760,50)
+            box = pg.Rect(left,top+s(125)+i*s(60),s(760),s(50))
             self.buttons[action] = box
-            pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=6)
-            d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+18,box.y+15))
-        label(self.notice,top+500,(160,178,200))
-        label('No answers or response time are recorded while paused.',top+535,(160,178,200))
+            pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=s(6))
+            d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+s(18),box.y+s(15)))
+        label(self.notice,top+s(500),(160,178,200))
+        label('No answers or response time are recorded while paused.',top+s(535),(160,178,200))
         pg.display.flip()
 
     def handle(self,event):

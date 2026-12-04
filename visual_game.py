@@ -15,8 +15,9 @@ from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
                        write_heatmap, export_heatmaps, question_text, session_question, QuitGame, PauseGame, ReturnToMenu)
 from sampling_modes import whole_screen_plan, whole_screen_schedule
 from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label
-from player_settings import load_key_bindings
+from player_settings import load_key_bindings, load_app_settings
 from timing import display_metadata, assess_refresh, exposure_plan, trial_quality
+from ui_scale import resolve_scale, scaled
 
 PRACTICE_DURATIONS = [1000, 750, 500, 350, 250, 150]
 PRACTICE_COUNT = 10
@@ -46,7 +47,7 @@ class Display:
         self.width, self.height = self.screen.get_size()
         pygame.display.set_caption("Visual area number game")
         self.font = pygame.font.Font(None, 32)
-        self.ui_font = pygame.font.Font(None, 26)
+        self.set_ui_scale('auto')
         self.clock = pygame.time.Clock()
         self.on_pause = None
         self.deferred_pause = None
@@ -63,6 +64,20 @@ class Display:
         self.digit_keys = {getattr(pygame, f'K_{n}'): n for n in range(10)}
         self.digit_keys.update({getattr(pygame, f'K_KP{n}'): n for n in range(10)})
         pygame.mouse.set_visible(False)
+
+    def set_ui_scale(self,setting):
+        """Size menu text and layout for this screen; stimulus sizes are never touched."""
+        self.ui_scale=resolve_scale(setting,self.width,self.height)
+        self.ui_font=self.pg.font.Font(None,self.px(26))
+        self.title_font=self.pg.font.Font(None,self.px(32))
+        self.small_font=self.pg.font.Font(None,self.px(20))
+
+    def apply_app_settings(self,app):
+        self.app_settings=app
+        self.set_ui_scale(app.get('ui_scale','auto'))
+
+    def px(self,value):
+        return scaled(value,self.ui_scale)
 
     def action_for_key(self, key):
         return next((action for action, letter in self.key_bindings.items()
@@ -142,8 +157,9 @@ class Display:
         pg = self.pg
         x, y = self.width // 2, self.height // 2
         color=rgb(self.advanced['fixation_hex'])
-        pg.draw.line(self.screen, color, (x-5, y), (x+5, y), 1)
-        pg.draw.line(self.screen, color, (x, y-5), (x, y+5), 1)
+        arm=self.advanced.get('fixation_size_px',5)
+        pg.draw.line(self.screen, color, (x-arm, y), (x+arm, y), 1)
+        pg.draw.line(self.screen, color, (x, y-arm), (x, y+arm), 1)
 
     def configure(self, settings):
         self.advanced=validate_advanced(settings)
@@ -203,7 +219,7 @@ class Display:
         for i, line in enumerate(lines):
             surface = self.ui_font.render(line, True, (225, 232, 243))
             self.screen.blit(surface, surface.get_rect(
-                center=(self.width // 2, self.height // 2 + (i-len(lines)/2)*34)))
+                center=(self.width // 2, self.height // 2 + (i-len(lines)/2)*self.px(34))))
         self.pg.display.flip()
         while True:
             if any(e.type == self.pg.KEYDOWN and e.key == self.pg.K_SPACE
@@ -460,6 +476,8 @@ def _run_once(args):
         display = Display(args.windowed, (session["width"], session["height"])
                           if session and args.windowed else None)
         display.key_bindings = load_key_bindings(Path(args.output)/'player_settings.json')
+        if hasattr(display,'apply_app_settings'):
+            display.apply_app_settings(load_app_settings(Path(args.output)/'player_settings.json'))
         if session:
             if hasattr(display,'configure'):
                 display.configure(session.get('advanced',{**DEFAULTS,'font_size':session.get('font_size',32)}))
@@ -535,7 +553,6 @@ def _run_once(args):
         from pause_menu import pause_session
         from live_dashboard import restore_live_dashboard, start_current_dashboard, stop_live_dashboards
         from advanced_settings import live_features_active, live_features_status
-        from player_settings import load_app_settings
         app_settings=load_app_settings(Path(args.output)/'player_settings.json')
         display.app_settings=app_settings
         display.live_features_enabled=live_features_active(app_settings)

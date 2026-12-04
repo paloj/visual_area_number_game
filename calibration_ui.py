@@ -8,8 +8,8 @@ class FineCalibrationMenu:
         self.selected=0;self.result=None
 
     def draw(self):
-        d=self.display;pg=d.pg;d.clear()
-        left=max(20,(d.width-850)//2);top=max(20,(d.height-380)//2)
+        d=self.display;pg=d.pg;d.clear();s=d.px
+        left=max(s(20),(d.width-s(850))//2);top=max(s(20),(d.height-s(380))//2)
         lines=[f'Calibration confirmed: {self.duration:.2f} ms',
                'Use this exposure, or optionally refine it with more peripheral questions.',
                'Fine calibration aims for a 5 ms bracket, limited by monitor refresh.']
@@ -21,15 +21,15 @@ class FineCalibrationMenu:
                       'The calibration floor or display timing limits further refinement.']
         lines += ['Exposure stays fixed once the measured run starts.']
         for i,line in enumerate(lines):
-            d.screen.blit(d.ui_font.render(line,True,(225,232,243)),(left,top+i*36))
+            d.screen.blit(d.ui_font.render(line,True,(225,232,243)),(left,top+i*s(36)))
         self.buttons=[]
         for i,title in enumerate((f'Use {self.duration:.2f} ms','Fine-tune exposure')):
-            box=pg.Rect(left+i*430,top+245,410,48);self.buttons.append(box)
+            box=pg.Rect(left+i*s(430),top+s(245),s(410),s(48));self.buttons.append(box)
             enabled=i==0 or self.candidate is not None
-            pg.draw.rect(d.screen,(38,121,111) if enabled else (29,42,60),box,border_radius=6)
-            if i==self.selected:pg.draw.rect(d.screen,(130,220,240),box,2,border_radius=6)
-            d.screen.blit(d.ui_font.render(title,True,(225,232,243) if enabled else (110,124,140)),(box.x+15,box.y+14))
-        d.screen.blit(d.ui_font.render('Left/Right selects. Enter or Space confirms. Esc saves and returns to menu.',True,(160,178,200)),(left,top+320))
+            pg.draw.rect(d.screen,(38,121,111) if enabled else (29,42,60),box,border_radius=s(6))
+            if i==self.selected:pg.draw.rect(d.screen,(130,220,240),box,2,border_radius=s(6))
+            d.screen.blit(d.ui_font.render(title,True,(225,232,243) if enabled else (110,124,140)),(box.x+s(15),box.y+s(14)))
+        d.screen.blit(d.ui_font.render('Left/Right selects. Enter or Space confirms. Esc saves and returns to menu.',True,(160,178,200)),(left,top+s(320)))
         pg.display.flip()
 
     def handle(self,event):

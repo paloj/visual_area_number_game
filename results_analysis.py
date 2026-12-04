@@ -20,6 +20,9 @@ def compatibility(session):
     data={k:session.get(k) for k in ('width','height','grid','columns','rows','spacing',
           'sampling','wall_difficulty','exposure_ms','exposure_plan','timeout_ms','question_pool')}
     data['appearance']={k:advanced[k] for k in keys}
+    # Legacy sessions all used the 5 px cross; leaving it out then keeps their comparison key unchanged.
+    if advanced['fixation_size_px']!=DEFAULTS['fixation_size_px']:
+        data['appearance']['fixation_size_px']=advanced['fixation_size_px']
     return json.dumps(data,sort_keys=True)
 
 

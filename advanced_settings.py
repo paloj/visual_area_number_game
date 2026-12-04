@@ -3,6 +3,7 @@ import re
 
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
+              fixation_size_px=5,
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
               auto_pause_every=48,operations="+")
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
@@ -11,7 +12,8 @@ FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('auto_pause_every','Auto pause every N questions (0 = never)'),
         ('font_size','Question font size (pixels)'),
         ('background_hex','Background #RRGGBB'),('text_hex','Question text #RRGGBB'),
-        ('fixation_hex','Fixation cross #RRGGBB'),('wall_crack_hex','Wall break crack #RRGGBB'),
+        ('fixation_hex','Fixation cross #RRGGBB'),('fixation_size_px','Fixation cross arm length (pixels)'),
+        ('wall_crack_hex','Wall break crack #RRGGBB'),
         ('wall_crack_opacity','Crack opacity % (0 hidden, 100 solid)'),
         ('viewing_distance_cm','Viewing distance (cm, optional)'),
         ('monitor_width_cm','Visible screen width (cm, optional)')]
@@ -20,8 +22,8 @@ FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
 def validate(values):
     result={**DEFAULTS,**values}
     for key,lo,hi in [('calibration_min_ms',1,150),('minimum_frames',1,10),
-                       ('calibration_radius_px',16,500),('font_size',16,96),('wall_crack_opacity',0,100),
-                       ('auto_pause_every',0,500)]:
+                       ('calibration_radius_px',16,1000),('font_size',16,256),('fixation_size_px',2,200),
+                       ('wall_crack_opacity',0,100),('auto_pause_every',0,500)]:
         try:result[key]=int(result[key])
         except (ValueError,TypeError):raise ValueError(f'{dict(FIELDS)[key]} must be a whole number.')
         if not lo<=result[key]<=hi:raise ValueError(f'{dict(FIELDS)[key]}: enter {lo}-{hi}.')
@@ -75,6 +77,7 @@ def key_label(bindings,action):
 from interface_settings import (APP_DEFAULTS,LIVE_FEATURE_CHOICES,DETAIL_LEVELS,
     FEATURE_LABELS,INTERFACE_PRESETS,validate_app_settings,interface_features,
     select_interface_preset,live_features_active,live_features_status)
+from ui_scale import UI_SCALE_CHOICES
 
 
 def rgb(color):
@@ -90,8 +93,8 @@ class AdvancedMenu:
         self.error='';self.boxes={};self.tab='Appearance'
 
     tabs = ('Interface','Appearance','Timing','Questions','Display','Controls','Live')
-    tab_fields = {'Appearance': FIELDS[4:10], 'Timing': FIELDS[:4],
-                  'Questions': [], 'Display': FIELDS[10:], 'Controls': [], 'Live': [], 'Interface': []}
+    tab_fields = {'Appearance': FIELDS[4:11], 'Timing': FIELDS[:4],
+                  'Questions': [], 'Display': FIELDS[11:], 'Controls': [], 'Live': [], 'Interface': []}
     app_rows = (('live_features','Live updates',LIVE_FEATURE_CHOICES,
                  'Auto / On updates live views during runs. Off stops all live workers.'),
                 ('streaming_tools','Sharing tools',(False,True),
@@ -117,6 +120,15 @@ class AdvancedMenu:
                     self.app['feature_overrides'].update(analysis=self.app[key]!='simple',
                                                          technical=self.app[key]=='research')
 
+    def cycle_ui_scale(self):
+        choices=UI_SCALE_CHOICES
+        self.app['ui_scale']=choices[(choices.index(self.app['ui_scale'])+1)%len(choices)]
+        self.sync_ui_scale()
+
+    def sync_ui_scale(self):
+        # Applied immediately so the choice can be judged; the caller restores it on Cancel.
+        if hasattr(self.display,'set_ui_scale'):self.display.set_ui_scale(self.app['ui_scale'])
+
     def select_tab(self,tab):
         self.tab=tab
         fields=self.tab_fields[tab]
@@ -125,85 +137,98 @@ class AdvancedMenu:
 
     def draw(self):
         d,pg=self.display,self.display.pg
+        s=d.px
         if self.tab not in self.visible_tabs():self.select_tab('Interface')
         d.screen.fill((12,18,28))
-        left,top=(d.width-900)//2,max(8,(d.height-620)//2)
+        left,top=(d.width-s(900))//2,max(s(8),(d.height-s(620))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('CUSTOMIZE',left,top)
-        label('Interface choices change menus only. Test settings stay the same.',left,top+36,(160,178,200))
+        label('Interface choices change menus only. Test settings stay the same.',left,top+s(36),(160,178,200))
         self.buttons={};self.boxes={}
-        tab_width=900//len(self.visible_tabs())
+        tab_width=s(900)//len(self.visible_tabs())
         for i,tab in enumerate(self.visible_tabs()):
-            box=pg.Rect(left+i*tab_width,top+78,tab_width-6,42);self.buttons['tab:'+tab]=box
-            pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=6)
-            label(tab,box.x+10,box.y+10)
+            box=pg.Rect(left+i*tab_width,top+s(78),tab_width-s(6),s(42));self.buttons['tab:'+tab]=box
+            pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=s(6))
+            label(tab,box.x+s(10),box.y+s(10))
         fields=self.tab_fields[self.tab]
         if not interface_features(self.app)['play']:
             fields=[(k,t) for k,t in fields if not k.startswith('wall_crack')]
+        # Seven fields would run into the preview, so the rows pack closer together.
+        pitch=72 if len(fields)>6 else 85
         for i,(key,title) in enumerate(fields):
-            x=left+(i%2)*460;y=top+155+(i//2)*85
+            x=left+(i%2)*s(460);y=top+s(155)+(i//2)*s(pitch)
             label(title,x,y)
-            box=pg.Rect(x,y+28,440,38);self.boxes[key]=box
-            pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
-            pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
-            label(self.values[key],x+10,y+36)
+            box=pg.Rect(x,y+s(28),s(440),s(38));self.boxes[key]=box
+            pg.draw.rect(d.screen,(29,42,60),box,border_radius=s(5))
+            pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=s(5))
+            label(self.values[key],x+s(10),y+s(36))
         if self.tab=='Interface':
-            box=pg.Rect(left,top+145,440,42);self.buttons['preset']=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6)
-            label('Preset: '+self.app['interface_preset'].title()+'   [P]',box.x+12,box.y+10)
-            label('Overrides: Preset / Show / Hide. Keys 1-4 change each group.',left,top+205,(160,178,200))
+            box=pg.Rect(left,top+s(145),s(440),s(42));self.buttons['preset']=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            label('Preset: '+self.app['interface_preset'].title()+'   [P]',box.x+s(12),box.y+s(10))
+            box=pg.Rect(left+s(460),top+s(145),s(440),s(42));self.buttons['ui_scale']=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            setting=self.app['ui_scale']
+            effective=f'{round(d.ui_scale*100)}%'
+            label('Menu size: '+(f'Auto ({effective})' if setting=='auto' else effective)+'   [U]',box.x+s(12),box.y+s(10))
+            label('Overrides: Preset / Show / Hide. Keys 1-4 change each group.',left,top+s(205),(160,178,200))
             features=interface_features(self.app)
             for i,(key,title) in enumerate(FEATURE_LABELS.items()):
-                x=left+(i%2)*460;y=top+245+(i//2)*75
-                box=pg.Rect(x,y,440,48);self.buttons['feature:'+key]=box
+                x=left+(i%2)*s(460);y=top+s(245)+(i//2)*s(75)
+                box=pg.Rect(x,y,s(440),s(48));self.buttons['feature:'+key]=box
                 override=self.app['feature_overrides'].get(key)
                 state=('Show' if override else 'Hide') if override is not None else 'Preset'
-                pg.draw.rect(d.screen,(35,75,100) if features[key] else (29,42,60),box,border_radius=6)
-                label(f'{i+1}  {title}: {state}',x+12,y+8)
-                label('Visible' if features[key] else 'Hidden',x+12,y+29,(160,178,200))
+                pg.draw.rect(d.screen,(35,75,100) if features[key] else (29,42,60),box,border_radius=s(6))
+                label(f'{i+1}  {title}: {state}',x+s(12),y+s(8))
+                label('Visible' if features[key] else 'Hidden',x+s(12),y+s(29),(160,178,200))
             for i,(key,title) in enumerate((('all_features','Show all features'),('reset_features','Use preset defaults'))):
-                box=pg.Rect(left+i*460,top+410,440,40);self.buttons[key]=box
-                pg.draw.rect(d.screen,(35,75,100),box,border_radius=6);label(title,box.x+12,box.y+10)
-            label('Sharing and live updates stay independent in the Live tab.',left,top+470,(160,178,200))
+                box=pg.Rect(left+i*s(460),top+s(410),s(440),s(40));self.buttons[key]=box
+                pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6));label(title,box.x+s(12),box.y+s(10))
+            label('Sharing and live updates stay independent in the Live tab.',left,top+s(470),(160,178,200))
         if self.tab=='Questions':
-            label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+145)
+            label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+s(145))
             for i,(op,name) in enumerate(zip('+-*/',('Addition +','Subtraction -','Multiplication ×','Division ÷'))):
-                box=pg.Rect(left,top+195+i*55,440,42);self.buttons['op:'+op]=box
-                pg.draw.rect(d.screen,(38,121,111) if op in self.values['operations'] else (29,42,60),box,border_radius=6)
-                label(('[x] ' if op in self.values['operations'] else '[ ] ')+name,box.x+12,box.y+10)
-            label('Answers are balanced first. Z means zero; Z+Z is never used.',left,top+435,(160,178,200))
+                box=pg.Rect(left,top+s(195)+i*s(55),s(440),s(42));self.buttons['op:'+op]=box
+                pg.draw.rect(d.screen,(38,121,111) if op in self.values['operations'] else (29,42,60),box,border_radius=s(6))
+                label(('[x] ' if op in self.values['operations'] else '[ ] ')+name,box.x+s(12),box.y+s(10))
+            label('Answers are balanced first. Z means zero; Z+Z is never used.',left,top+s(435),(160,178,200))
         if self.tab=='Controls':
-            box=pg.Rect(left,top+170,440,48);self.buttons['keys']=box
-            pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
-            label('Edit key mappings... [K]',box.x+12,box.y+12)
+            box=pg.Rect(left,top+s(170),s(440),s(48));self.buttons['keys']=box
+            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+            label('Edit key mappings... [K]',box.x+s(12),box.y+s(12))
         if self.active not in self.boxes and self.boxes:self.active=next(iter(self.boxes))
         if self.tab=='Appearance':
             try:
                 settings=validate(self.values)
-                preview=pg.Rect(left,top+425,250,55)
+                preview=pg.Rect(left,top+s(445 if len(fields)>6 else 425),s(250),s(55))
                 pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
                 from wall_break import draw_cracks
                 if interface_features(self.app)['play']:
                     draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
                 font=pg.font.Font(None,settings['font_size'])
                 surface=font.render('Z+4',True,rgb(settings['text_hex']))
+                if surface.get_height()>preview.height or surface.get_width()>preview.width:
+                    # The preview shows the shape only; the real size is what the setting says.
+                    ratio=min(preview.height/surface.get_height(),preview.width/surface.get_width())
+                    surface=pg.transform.smoothscale(surface,(max(1,int(surface.get_width()*ratio)),
+                                                             max(1,int(surface.get_height()*ratio))))
                 d.screen.blit(surface,surface.get_rect(center=preview.center))
-                label('Question / crack preview' if interface_features(self.app)['play'] else 'Question preview',left+270,top+440,(160,178,200))
+                label('Question / crack preview' if interface_features(self.app)['play'] else 'Question preview',left+s(270),top+s(460 if len(fields)>6 else 440),(160,178,200))
             except ValueError:pass
         if self.tab=='Live':
-            label('Let a browser follow your current game, even if it was opened first.',left,top+140,(160,178,200))
+            label('Let a browser follow your current game, even if it was opened first.',left,top+s(140),(160,178,200))
             for i,(key,title,choices,help_text) in enumerate(self.app_rows):
-                box=pg.Rect(left,top+185+i*95,440,42);self.buttons['app:'+key]=box
-                pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
+                box=pg.Rect(left,top+s(185)+i*s(95),s(440),s(42));self.buttons['app:'+key]=box
+                pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
                 value=self.app[key];shown=('On' if value else 'Off') if isinstance(value,bool) else str(value).title()
                 if key=='detail_level' and value=='research':shown='Technical'
-                label(f'{title}: {shown}   (click or {title[0]} to change)',box.x+12,box.y+10)
-                label(help_text,left,box.y+48,(160,178,200))
-        label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+510,(255,160,140) if self.error else (160,178,200))
+                label(f'{title}: {shown}   (click or {title[0]} to change)',box.x+s(12),box.y+s(10))
+                label(help_text,left,box.y+s(48),(160,178,200))
+        label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+s(510),(255,160,140) if self.error else (160,178,200))
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
-            box=pg.Rect(left+i*305,top+550,285,40);self.buttons[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+10)
+            box=pg.Rect(left+i*s(305),top+s(550),s(285),s(40));self.buttons[key]=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6));label(title,box.x+s(16),box.y+s(10))
         pg.display.flip()
 
     def apply(self):
@@ -227,6 +252,7 @@ class AdvancedMenu:
                     elif key=='preset':
                         presets=list(INTERFACE_PRESETS)
                         self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+                    elif key=='ui_scale':self.cycle_ui_scale()
                     elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
                     elif key=='reset_features':self.app['feature_overrides']={}
                     elif key=='apply':self.apply()
@@ -235,6 +261,7 @@ class AdvancedMenu:
                     else:
                         self.values={k:str(v) for k,v in DEFAULTS.items()}
                         self.app=validate_app_settings({})
+                        self.sync_ui_scale()
                         self.error=''
         elif event.type==pg.KEYDOWN:
             if event.key==pg.K_ESCAPE:self.back=True
@@ -246,6 +273,7 @@ class AdvancedMenu:
             elif self.tab=='Interface' and event.key==pg.K_p:
                 presets=list(INTERFACE_PRESETS)
                 self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+            elif self.tab=='Interface' and event.key==pg.K_u:self.cycle_ui_scale()
             elif self.tab=='Interface' and pg.K_1<=event.key<=pg.K_4:
                 self.cycle_override(list(FEATURE_LABELS)[event.key-pg.K_1])
             elif self.tab=='Live' and event.key in (pg.K_l,pg.K_s,pg.K_d):
@@ -293,29 +321,30 @@ class KeyMappingMenu:
 
     def draw(self):
         d,pg=self.display,self.display.pg
+        s=d.px
         d.screen.fill((12,18,28))
-        left,top=(d.width-900)//2,max(8,(d.height-560)//2)
+        left,top=(d.width-s(900))//2,max(s(8),(d.height-s(560))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('KEY MAPPINGS',left,top)
         label('Select a key, then press a letter to assign it. Number row and numpad 0-9 always answer too.',
-              left,top+35,(160,178,200))
+              left,top+s(35),(160,178,200))
         self.cells={}
         for index,(action,title) in enumerate(KEY_ACTIONS):
             row,col=(index//3,index%3) if action.startswith('answer_') else (3,0 if action=='pause' else 1)
-            x=left+col*220;y=top+105+row*78
-            box=pg.Rect(x,y,200,64);self.cells[action]=box
-            pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
-            pg.draw.rect(d.screen,(90,185,215) if action==self.selected else (66,82,102),box,2,border_radius=5)
-            label(title,x+10,y+6,(160,178,200))
-            label(self.bindings[action].upper(),x+10,y+30)
+            x=left+col*s(220);y=top+s(105)+row*s(78)
+            box=pg.Rect(x,y,s(200),s(64));self.cells[action]=box
+            pg.draw.rect(d.screen,(29,42,60),box,border_radius=s(5))
+            pg.draw.rect(d.screen,(90,185,215) if action==self.selected else (66,82,102),box,2,border_radius=s(5))
+            label(title,x+s(10),y+s(6),(160,178,200))
+            label(self.bindings[action].upper(),x+s(10),y+s(30))
         self.buttons={}
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
-            box=pg.Rect(left+i*305,top+425,285,40);self.buttons[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+12)
+            box=pg.Rect(left+i*s(305),top+s(425),s(285),s(40));self.buttons[key]=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6));label(title,box.x+s(16),box.y+s(12))
         label(self.error or 'Defaults restores Z X C A S D Q W E for 1-9, P for pause, and H for heatmap.',
-              left,top+480,(255,160,140) if self.error else (160,178,200))
-        label('Up/Down or Tab selects. Letter keys assign. Enter applies. Esc cancels.',left,top+520,(160,178,200))
+              left,top+s(480),(255,160,140) if self.error else (160,178,200))
+        label('Up/Down or Tab selects. Letter keys assign. Enter applies. Esc cancels.',left,top+s(520),(160,178,200))
         pg.display.flip()
 
     def apply(self):
