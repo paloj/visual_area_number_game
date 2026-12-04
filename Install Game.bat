@@ -22,7 +22,7 @@ if errorlevel 1 (
 )
 
 if exist ".venv\Scripts\python.exe" (
-    ".venv\Scripts\python.exe" -c "import pygame, resvg_py" >nul 2>nul
+    ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
     if errorlevel 1 (
         echo The existing .venv does not work on this computer. Recreating it...
         rmdir /s /q ".venv"
@@ -39,10 +39,24 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
+echo Replacing any existing pygame packages with pygame-ce ...
+".venv\Scripts\python.exe" -m pip uninstall -y pygame pygame-ce
+if errorlevel 1 (
+    echo Could not remove the previous pygame installation. Close the game and retry.
+    pause
+    exit /b 1
+)
 echo Installing game dependencies ...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 (
     echo Dependency installation failed. See the messages above.
+    pause
+    exit /b 1
+)
+
+".venv\Scripts\python.exe" -c "import pygame, resvg_py; assert pygame.IS_CE; print('Using pygame-ce', pygame.version.ver)"
+if errorlevel 1 (
+    echo Dependency verification failed. See the messages above.
     pause
     exit /b 1
 )

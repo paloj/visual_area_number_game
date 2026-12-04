@@ -1,4 +1,5 @@
 """Run the revised visual-area game. The original numberadding.py is preserved."""
+from game_core import session_problem, question_answer, stimulus_sizes
 import argparse
 from itertools import count
 import os
@@ -24,8 +25,12 @@ PRACTICE_COUNT = 10
 class Display:
     def __init__(self, windowed=False, size=None):
         import pygame
+        if not getattr(pygame,'IS_CE',False):
+            raise ImportError('This game requires pygame-ce. Run Install Game.bat on Windows or follow the README migration instructions.')
         if os.name=='nt':os.environ.setdefault('SDL_RENDER_DRIVER','direct3d11')
         self.pg = pygame
+        self.release_key_codes=tuple(sorted({value for name,value in vars(pygame).items()
+                                            if name.startswith('K_') and isinstance(value,int)}))
         pygame.init()
         pygame.key.set_repeat()
         self.windowed=windowed
@@ -163,13 +168,14 @@ class Display:
         return self.timing
 
     def release_keys(self):
-      # Drain pending presses and require release before another screen/trial.
-      while True:
-        self.events()
-        pressed = self.pg.key.get_pressed()
-        if not any(pressed[i] for i in range(len(pressed))):
-          return
-        self.clock.tick(240)
+        # ScancodeWrapper indexing takes key constants, not sequential indices.
+        # Numpad, arrows and modifiers use keycodes outside range(len(pressed)).
+        while True:
+            self.events()
+            pressed=self.pg.key.get_pressed()
+            if not any(pressed[key] for key in self.release_key_codes):
+                return
+            self.clock.tick(240)
 
     def message(self, lines):
         while True:
@@ -277,7 +283,7 @@ class Display:
                     question_text=shown_question,
                     actual_exposure_ms=round(actual, 3), response=response,
                     outcome=outcome, correct=outcome == "answer" and
-                    response == target["a"]+target["b"], response_ms=round(rt, 3))
+                    response == question_answer(target), response_ms=round(rt, 3))
 
     def close(self):
         self.pg.mouse.set_visible(True)
@@ -306,6 +312,7 @@ def practice(display, session, path):
             target = dict(kind="center", cell=rows_count//2*columns+columns//2,
                           x=display.width//2, y=display.height//2, a=a, b=b,
                           zero_symbol=session.get('zero_symbol','0'))
+            target.update(session_problem(session,rng,practice_index,'practice'))
             row = display.trial(target, duration, session["timeout_ms"],
                                 "practice", len(session["trials"])+1)
             rows.append(row)
@@ -449,8 +456,7 @@ def _run_once(args):
             advanced=validate_advanced(getattr(args,'advanced',DEFAULTS))
             if hasattr(display,'configure'):display.configure(advanced)
             seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**32)
-            sizes = [display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
-                     for a in range(10) for b in range(10-a)]
+            sizes = stimulus_sizes(display.font,advanced)
             if args.sampling=='wall_break':
                 from wall_break import board_layout
                 geometry=board_layout(display.width,display.height,max(s[0] for s in sizes),max(s[1] for s in sizes),args.spacing)
@@ -602,6 +608,8 @@ def _run_once(args):
                     break
                 session["schedule"].extend(pair)
                 save_session(path, session)  # Preserve the next pair across interruption.
+            if session.get('advanced',{}).get('operations','+')!='+':
+                session['schedule'][index].update(session_problem(session,random.Random(),index//2,session['schedule'][index]['kind']))
             row = display.trial(session["schedule"][index], session["exposure_ms"],
                                 session["timeout_ms"], "measurement", len(session["trials"])+1)
             if wall:

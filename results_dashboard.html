@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visual Area — Results</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0c121c;color:#e1e8f3}body{max-width:1400px;margin:auto;padding:32px}h1{font-size:32px}h2{font-size:22px}p,.muted{color:#a0b2c8}section{background:#152131;border:1px solid #304357;border-radius:12px;padding:22px;margin:20px 0}button,select,input{font:inherit;background:#20374a;color:inherit;border:1px solid #55738a;border-radius:6px;padding:8px}button{cursor:pointer}label{display:inline-block;margin:8px}.cards{display:flex;flex-wrap:wrap;gap:12px}.card{background:#203347;padding:16px;border-radius:8px;min-width:145px}.card strong{display:block;font-size:26px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid #304357}th{color:#9edfd4}.scroll{overflow:auto;max-height:420px}svg{width:100%;max-height:600px;background:#0c121c}.split{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:850px){.split{display:block}}small{color:#a0b2c8}
+</style>
+<h1>Visual Area · Results & analysis</h1>
+<p>__LIVE_LINK__</p>
+<p>Offline snapshot generated __GENERATED__. Reopen Results from the game to refresh. This file contains player names and results; review before sharing.</p>
+<section><h2>Run history</h2><p>Select one run to inspect it, or select compatible runs to combine them. Practice is excluded. Settings include exposure, geometry, operations, appearance and physical display notes.</p>
+<label>Player <select id="player"><option value="">All players</option></select></label>
+<button id="compatible">Select compatible runs</button><button id="clear">Clear selection</button>
+<div class="scroll"><table><thead><tr><th>Select</th><th>Player / date</th><th>Mode / status</th><th>Exposure</th><th>Measured</th><th>Peripheral</th><th>Active time / pauses</th><th>File</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section><h2>Selected results</h2><label><input id="quality" type="checkbox" checked> Exclude timing flagged trials</label><p id="notice"></p><div id="cards" class="cards"></div><p id="qualityNote"></p></section>
+<section><h2>Spatial accuracy</h2><p>Peripheral trials only. Grey = unmeasured; red = 0%, yellow = 50%, green = 100%. Hover a measured cell for counts. Cells show observations, without interpolation; small samples are uncertain.</p><div id="map"></div></section>
+<div class="split"><section><h2>Question difficulty</h2><label>Group by <select id="group"><option value="operation">Operation</option><option value="answer">Correct answer</option><option value="question">Exact question</option><option value="operand">Contains Z / 1</option></select></label><p>Peripheral trials, sorted easiest first. Operand groups overlap. Different positions and exposures can confound difficulty; these are descriptive comparisons.</p><div class="scroll" id="difficulty"></div></section>
+<section><h2>Response time & answer sequences</h2><div id="response"></div><p>Response times use correct answers only and retain the game's recorded time origin. Repeats refer to consecutive expected answers within each run and trial stream, before the timing filter. Balanced pools still allow natural streaks.</p><div id="repeats"></div></section></div>
+<section><h2>Comparison by run</h2><p>All selected runs can be compared here even when their settings differ. Aggregate statistics and the heatmap require matching settings.</p><div class="scroll" id="comparison"></div></section>
+<script>
+'use strict';
+const runs=__RUN_DATA__,selected=new Set(runs.length?[__SELECTED_RUN__]:[]),$=id=>document.getElementById(id);
+const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const fmt=(x,d=1)=>x==null?'—':Number(x).toFixed(d);
+const acc=a=>a.length?100*a.filter(r=>r.correct).length/a.length:null;
+const numeric=a=>a.filter(x=>typeof x==='number'&&Number.isFinite(x));
+const quant=(a,p)=>{a=[...a].sort((a,b)=>a-b);return a.length?a[Math.floor((a.length-1)*p)]:null};
+const clean=a=>$('quality').checked?a.filter(r=>r.reliable!==false):a;
+function table(headers,rows){return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+for(const p of [...new Set(runs.map(r=>r.player))]){let o=document.createElement('option');o.value=p;o.textContent=p;$('player').append(o)}
+function history(){ $('history').innerHTML=runs.map((r,i)=>$('player').value&&r.player!==$('player').value?'':`<tr><td><input aria-label="Select ${esc(r.file)}" type="checkbox" data-index="${i}" ${selected.has(i)?'checked':''}></td><td>${esc(r.player)}<br>${esc(r.date)}</td><td>${esc(r.mode)} / ${esc(r.status)}</td><td>${fmt(r.exposure)} ms</td><td>${r.trials.length}</td><td>${fmt(acc(clean(r.trials).filter(t=>t.kind==='peripheral')))}%</td><td>${fmt(r.seconds==null?null:r.seconds/60)} min / ${esc(r.pauses)}</td><td>${esc(r.file)}</td></tr>`).join('');}
+function render(){history();const chosen=[...selected].map(i=>runs[i]);
+$('comparison').innerHTML=table(['Run','Trials','Center %','Peripheral %','Correct peripheral mean ms','Flagged'],chosen.map(r=>{const t=clean(r.trials),p=t.filter(x=>x.kind==='peripheral');return [r.file,t.length,fmt(acc(t.filter(x=>x.kind==='center'))),fmt(acc(p)),fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt)))),r.trials.filter(x=>x.reliable===false).length]}));
+for(const id of ['cards','map','difficulty','response','repeats','qualityNote'])$(id).innerHTML='';
+if(!chosen.length){$('notice').textContent='Select a saved run to begin.';return}
+if(new Set(chosen.map(r=>r.group)).size>1){$('notice').textContent='Settings differ. Review the comparison below, or select compatible runs to enable combined analysis.';return}
+const seen=new Set(),raw=[];let duplicates=0;for(const r of chosen)for(const t of r.trials){if(seen.has(t.id)){duplicates++;continue}seen.add(t.id);raw.push(t)}
+const trials=clean(raw),p=trials.filter(t=>t.kind==='peripheral'),center=trials.filter(t=>t.kind==='center');
+$('notice').textContent=`${chosen.length} run(s), ${duplicates} identical inherited trial(s) removed. Combined accuracy is weighted by trial count; heavily sampled locations contribute more.`;
+const cells=new Map();for(const t of p){if(!cells.has(t.cell))cells.set(t.cell,[]);cells.get(t.cell).push(t)}
+const base=chosen[0],total=base.columns*base.rows-1;
+$('cards').innerHTML=[['Measured answers',trials.length],['Center accuracy',fmt(acc(center))+'%'],['Peripheral accuracy',fmt(acc(p))+'%'],['Locations tested',cells.size+' / '+total],['Coverage',fmt(100*cells.size/total)+'%'],['Correct peripheral mean',fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt))))+' ms']].map(([k,v])=>`<div class="card"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('');
+$('qualityNote').textContent=`Timing flagged: ${raw.filter(t=>t.reliable===false).length}; timing unknown: ${raw.filter(t=>t.reliable==null).length} (retained). Actual recorded exposure mean: ${fmt(avg(numeric(trials.map(t=>t.exposure))))} ms. Unknown timing is not evidence of reliable presentation.`;
+let svg=`<svg role="img" aria-label="Measured peripheral accuracy heatmap" viewBox="0 0 ${base.width} ${base.height}">`;
+const cw=base.spacing||base.width/base.columns,ch=base.spacing||base.height/base.rows;
+for(let row=0;row<base.rows;row++)for(let col=0;col<base.columns;col++){const cell=row*base.columns+col,t=cells.get(cell)||[],a=acc(t);const x=base.spacing?base.width/2+(col-Math.floor(base.columns/2))*cw:(col+.5)*cw,y=base.spacing?base.height/2+(row-Math.floor(base.rows/2))*ch:(row+.5)*ch;
+svg+=`<rect x="${x-cw/2}" y="${y-ch/2}" width="${cw-2}" height="${ch-2}" fill="${a==null?'#293545':`hsl(${a*1.2} 60% 40%)`}"><title>${esc(`Cell ${cell}: ${t.length} trials, ${fmt(a)}% correct`)}</title></rect>`}
+svg+=`<text x="${base.width/2}" y="${base.height/2}" fill="white" text-anchor="middle" font-size="24">+</text></svg>`;$('map').innerHTML=svg;
+const groups=new Map();for(const t of p){const labels=$('group').value==='operand'?['All',...(t.zero?['Contains Z']:[]),...(t.one?['Contains 1']:[]),...(!t.zero&&!t.one?['Neither Z nor 1']:[])]:[t[$('group').value]];for(const k of labels){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}}
+$('difficulty').innerHTML=table(['Question group','N','Correct %','95% interval','Mean ms'],[...groups].sort((a,b)=>acc(b[1])-acc(a[1])).map(([k,t])=>{const n=t.length,p=acc(t)/100,z=1.96,den=1+z*z/n,mid=(p+z*z/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den;return [k,n,fmt(100*p),`${fmt(100*(mid-half))}–${fmt(100*(mid+half))}%`,fmt(avg(numeric(t.filter(x=>x.correct).map(x=>x.rt))))]}));
+$('response').innerHTML=table(['Stream','Correct N','Mean ms','Median ms','90th percentile'],[['Center',center],['Peripheral',p]].map(([k,t])=>{const rt=numeric(t.filter(x=>x.correct).map(x=>x.rt));return [k,rt.length,fmt(avg(rt)),fmt(quant(rt,.5)),fmt(quant(rt,.9))]}));
+let sequence=[];for(const kind of ['center','peripheral']){let repeat=0,pairs=0,longest=0;for(const run of chosen){let prev=null,streak=0;for(const t of run.trials.filter(t=>t.kind===kind)){if(prev!==null){pairs++;if(t.answer===prev)repeat++}streak=t.answer===prev?streak+1:1;longest=Math.max(longest,streak);prev=t.answer}}sequence.push([kind,repeat,pairs,fmt(pairs?100*repeat/pairs:null)+'%',longest])}
+$('repeats').innerHTML=table(['Stream','Repeated answers','Adjacent pairs','Repeat rate','Longest streak'],sequence);
+}
+$('history').addEventListener('change',e=>{if(e.target.dataset.index===undefined)return;const i=+e.target.dataset.index;e.target.checked?selected.add(i):selected.delete(i);render()});
+$('player').onchange=history;$('quality').onchange=render;$('group').onchange=render;
+$('clear').onclick=()=>{selected.clear();render()};$('compatible').onclick=()=>{const anchor=runs[[...selected][0]??0];selected.clear();runs.forEach((r,i)=>{if(anchor&&r.group===anchor.group&&r.player===anchor.player)selected.add(i)});render()};render();
+</script></html>

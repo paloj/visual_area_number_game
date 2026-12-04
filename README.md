@@ -8,7 +8,45 @@ See [the development roadmap](ROADMAP.md) for planned features and release targe
 The [competitor comparison](COMPETITOR_COMPARISON.md) documents related products,
 sources, and the proposed differentiation.
 
-## Install and run (Windows / PowerShell)
+## Install and run
+
+Windows and Linux use **pygame-ce (Pygame Community Edition)**, installed from
+`requirements.txt`. It still imports as `pygame`; do not install the separate
+`pygame` package alongside it. See the [pygame-ce documentation](https://pyga.me/docs/).
+Python 3.10+ is required. Create a separate `.venv` on each computer; do not copy
+virtual environments between Windows and Linux.
+
+### Windows
+
+Run **Install Game.bat**, then **Start Game.cmd**. The installer also migrates an
+existing environment from regular pygame to pygame-ce. Close the game first.
+
+### Linux
+
+Run these commands from the project directory (use your distribution's Python 3
+and venv package if `python3 -m venv` is unavailable):
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python visual_game.py
+```
+
+For an existing environment that previously used regular pygame, close the game
+and replace both overlapping packages before reinstalling requirements:
+
+```bash
+.venv/bin/python -m pip uninstall -y pygame pygame-ce
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -c "import pygame; assert pygame.IS_CE; print(pygame.version.ver)"
+```
+
+The Windows `.cmd`/`.bat` launchers are Windows-only. For Linux, replace
+`.\.venv\Scripts\python.exe` in the examples below with `.venv/bin/python`.
+Run tests with `.venv/bin/python -m unittest discover -v` on Linux.
+Linux gameplay still uses the existing unverified-timing fallback until its
+display timing can be verified; changing the pygame package does not validate
+physical monitor timing.
 
 **Have gaps in an existing map? Double-click `Fill Gaps.cmd`.** This takes the latest
 adaptive session and creates a separate continuation with up to **800 additional
@@ -273,15 +311,17 @@ another machine), and installs the requirements. Then start the game with
 **`Start Game.cmd`**.
 
 Always run the game and tests with `.\.venv\Scripts\python.exe`, not with a bare `python`:
-other Python installations may not have Pygame. Manual equivalent:
+other Python installations may not have pygame-ce. Manual installation/migration:
 
 ```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip uninstall -y pygame pygame-ce
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -c "import pygame; assert pygame.IS_CE; print(pygame.version.ver)"
 .\.venv\Scripts\python.exe visual_game.py --name Janne
 ```
 
-Python 3.10+ is required. The revised game uses Pygame; it does not require OpenCV
+Python 3.10+ is required. The revised game uses pygame-ce; it does not require OpenCV
 or NumPy. The `.venv` in this folder is the project environment.
 
 To **skip practice**, add `--skip-practice`. This uses a fixed **150 ms** exposure
@@ -548,3 +588,43 @@ PROCEDURE:
 - Gradually every other appearing pair of nubers will start to appear in off center of the screen. In random position but slowly moving away from the center
 Every other on the center, and every other randomly off center.
 - After hundreds of tests it will be possible to create an area where the subjects will get the answer right and where the answers will start to go wrong as a heatmap. This will represent the visual area of understanding of the subject.
+
+
+### Customize and arithmetic
+
+Open **Customize** from the main menu or new-run setup. Tabs separate Appearance,
+Timing, Questions, Display notes, and Controls. Apply saves all tabs; Cancel discards
+changes. Ctrl+Tab changes tabs and Tab moves between fields.
+
+In Questions, select any combination of addition, subtraction, multiplication and
+division. Addition remains the default. Answers stay integers from 1–9, balanced
+in 45-question blocks per stream. Selected operations are shuffled in balanced
+blocks. Division is always exact with a nonzero divisor; subtraction stays positive.
+Subtraction can use operands up to 18 and division up to 81. Multiplication uses
+single-digit factors. Z represents zero, is limited, and Z+Z is excluded. Calibration
+uses the same operations. Wider questions may require larger grid spacing.
+Continued runs retain their saved settings.
+
+### Results & analysis
+
+Choose **Results & analysis** on the main menu to generate and open a standalone
+`saves/results_analysis.html` in your browser. It works offline and contains the
+current saved JSON run history. Reopen it from the game to refresh the snapshot.
+You can also open **Results & analysis** from the pause menu. This saves the current
+progress and opens the dashboard with that run selected. The game stays paused
+until you return and choose Continue.
+
+Select runs to compare them; **Select compatible runs** selects matching settings
+for the same player. Combined maps require compatible settings and count identical
+inherited trials from extensions/refinements once. Original saves are never changed.
+
+The report includes central/peripheral accuracy, spatial coverage, measured-cell
+heatmaps, timing flags, correct-response mean/median/90th percentile, question and
+answer difficulty with Wilson 95% intervals, Z/1 comparisons, expected-answer
+repeats, and saved Wall Break time/pause counts. Practice is excluded. Flagged timing
+is excluded by default; unknown timing is retained and explicitly counted. Difficulty
+comparisons are descriptive: position, exposure and sampling can affect the results.
+Sequence statistics describe each selected run separately, including inherited history.
+The portable HTML includes player names and results; review it before sharing.
+
+Command-line alternative: `python results_analysis.py saves`.

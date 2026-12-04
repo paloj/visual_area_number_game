@@ -1,0 +1,68 @@
+"""Offline, portable analysis of saved sessions. Never modifies source results."""
+import argparse
+import hashlib
+import html
+import json
+from pathlib import Path
+from datetime import datetime, timezone
+from advanced_settings import DEFAULTS
+from game_core import measured_trials, question_answer, question_text
+from previous_runs import saved_runs
+
+
+def compatibility(session):
+    advanced={**DEFAULTS,**session.get('advanced',{})}
+    keys=('font_size','background_hex','text_hex','fixation_hex','wall_crack_hex',
+          'wall_crack_opacity','viewing_distance_cm','monitor_width_cm','operations')
+    data={k:session.get(k) for k in ('width','height','grid','columns','rows','spacing',
+          'sampling','wall_difficulty','exposure_ms','exposure_plan','timeout_ms','question_pool')}
+    data['appearance']={k:advanced[k] for k in keys}
+    return json.dumps(data,sort_keys=True)
+
+
+def build_data(directory):
+    runs=[]
+    for path,s in saved_runs(directory):
+        rows=[]
+        for r in measured_trials(s):
+            try:
+                # Identical inherited rows in refinement copies count once when combined.
+                identity=json.dumps([s.get('seed'),s.get('created_at'),r],sort_keys=True)
+                rows.append(dict(id=hashlib.sha256(identity.encode()).hexdigest(),kind=r['kind'],
+                    cell=r['cell'],x=r['x'],y=r['y'],correct=bool(r['correct']),
+                    rt=r.get('response_ms'),exposure=r.get('actual_exposure_ms'),
+                    reliable=r.get('timing_reliable'),operation=r.get('operation','+'),
+                    question=question_text(r),answer=question_answer(r),response=r.get('response'),
+                    zero=r['a']==0 or r['b']==0,one=r['a']==1 or r['b']==1))
+            except (KeyError,ValueError,TypeError,ZeroDivisionError):continue
+        runs.append(dict(file=path.name,player=s.get('player','player'),date=s.get('created_at',''),
+            mode=s.get('sampling','legacy'),status=s.get('status','unknown'),
+            width=s.get('width',1),height=s.get('height',1),
+            columns=s.get('columns',s.get('grid',9)),rows=s.get('rows',s.get('grid',9)),
+            spacing=s.get('spacing'),exposure=s.get('exposure_ms'),
+            seconds=s.get('wall_active_play_seconds'),pauses=s.get('wall_pause_count'),
+            group=compatibility(s),trials=rows))
+    return runs
+
+
+def write_dashboard(directory, output=None, selected_run=None, live_url=None):
+    directory=Path(directory)
+    output=Path(output) if output else directory/'results_analysis.html'
+    runs=build_data(directory)
+    selected=next((i for i,run in enumerate(runs)
+                   if selected_run is not None and run['file']==Path(selected_run).name),0)
+    data=json.dumps(runs,ensure_ascii=True,allow_nan=False).replace('<','\\u003c')
+    template=Path(__file__).with_name('results_dashboard.html').read_text(encoding='utf-8')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    live_link=(f'<a href="{html.escape(live_url,quote=True)}">Open live streaming view</a>' if live_url else
+               'For live statistics, choose Live dashboard in the game’s pause menu.')
+    output.write_text(template.replace('__RUN_DATA__',data).replace('__LIVE_LINK__',live_link).replace('__SELECTED_RUN__',str(selected)).replace('__GENERATED__',datetime.now(timezone.utc).isoformat()),encoding='utf-8')
+    return output
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory',nargs='?',default=str(Path(__file__).parent/'saves'))
+    parser.add_argument('--output')
+    args=parser.parse_args()
+    print(write_dashboard(args.directory,args.output))

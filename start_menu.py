@@ -1,6 +1,7 @@
 """Mouse and keyboard setup for a new game; no session is written until Start."""
 from pathlib import Path
-from game_core import adaptive_layout, question_text
+from app_version import VERSION, BUILD_DATE
+from game_core import adaptive_layout, question_text, stimulus_sizes
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
 from wall_break import DIFFICULTIES, rule_summary
@@ -60,8 +61,7 @@ class StartMenu:
         self.preference = getattr(args,'sampling_preference','balanced')
         self.pace = getattr(args,'expansion_pace','balanced')
         self.wall_difficulty = getattr(args,'wall_difficulty','easy')
-        sizes = [display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
-                 for a in range(10) for b in range(10-a)]
+        sizes = stimulus_sizes(display.font,self.advanced)
         self.text_size = max(w for w,h in sizes), max(h for w,h in sizes)
         self.active = 'name'
         self.replace = True
@@ -74,7 +74,7 @@ class StartMenu:
         self.quit = None
         self.screen = 'setup'
         self.landing_buttons = {}
-        self.landing_actions = ('new','previous','advanced','quit')
+        self.landing_actions = ('new','previous','advanced','results','quit')
         self.landing_selected = 0
 
     def draw_landing(self):
@@ -82,20 +82,21 @@ class StartMenu:
         d.screen.fill((12,18,28))
         width=min(720,d.width-40)
         left=(d.width-width)//2
-        top=max(40,(d.height-520)//2)
+        top=max(40,(d.height-610)//2)
 
         def label(text,x,y,color=(225,232,243),small=False):
             font=d.ui_font if small else d.font
             d.screen.blit(font.render(text,True,color),(x,y))
 
         label('VISUAL AREA NUMBER GAME',left,top)
-        label('Measure peripheral visual performance with brief addition tasks.',
+        label('Measure peripheral visual performance with brief arithmetic tasks.',
               left,top+48,(160,178,200),True)
         self.landing_buttons={}
         items=[
             ('new','Start a new run','Choose a mode, exposure, and question budget.'),
             ('previous','Continue a saved run','Resume, extend, or fill gaps in a previous session.'),
-            ('advanced','Settings','Change timing, appearance, and physical-display notes.'),
+            ('advanced','Customize','Change timing, appearance, and physical-display notes.'),
+            ('results','Results & analysis','Review history, compare runs, and combine compatible results.'),
             ('quit','Exit','Close the application.'),
         ]
         for index,(key,title,description) in enumerate(items):
@@ -107,7 +108,10 @@ class StartMenu:
             label(title,left+18,y+10)
             label(description,left+18,y+39,(185,202,216),True)
         label('Keyboard: Up/Down selects  •  Enter opens  •  P = previous runs  •  Esc = exit',
-              left,top+458,(160,178,200),True)
+              left,top+540,(160,178,200),True)
+        version_font=pg.font.Font(None,20)
+        version=version_font.render(f'v{VERSION}  |  {BUILD_DATE}',True,(115,133,153))
+        d.screen.blit(version,version.get_rect(bottomright=(d.width-20,d.height-16)))
         pg.display.flip()
 
     def handle_landing(self,event):
@@ -137,6 +141,12 @@ class StartMenu:
             self.open_history()
         elif action=='advanced':
             self.open_advanced()
+        elif action=='results':
+            from results_analysis import write_dashboard
+            import webbrowser
+            path=write_dashboard(getattr(self.args,'output',Path(__file__).parent/'saves'))
+            if not getattr(self.args,'windowed',False):self.display.pg.display.iconify()
+            webbrowser.open(path.resolve().as_uri())
         elif action=='quit':
             self.cancelled=True
 
@@ -183,7 +193,7 @@ class StartMenu:
         label('Click to switch',left+width-330,top+228,(160,178,200))
         self.advanced_button=pg.Rect(left+width-195,top+218,195,40)
         pg.draw.rect(d.screen,(35,75,100),self.advanced_button,border_radius=7)
-        label('Settings',self.advanced_button.x+12,top+228)
+        label('Customize',self.advanced_button.x+12,top+228)
         label('3  Run details',left,top+273,(160,178,200))
         titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
         self.boxes={}
@@ -269,8 +279,7 @@ class StartMenu:
             self.display.key_bindings=self.key_bindings
             save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings)
             self.display.configure(result)
-            sizes=[self.display.font.size(question_text(dict(a=a,b=b,zero_symbol='Z')))
-                   for a in range(10) for b in range(10-a)]
+            sizes=stimulus_sizes(self.display.font,self.advanced)
             self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)
 
     def handle(self,event):

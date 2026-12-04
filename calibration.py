@@ -2,6 +2,7 @@
 
 Heuristic thresholds, not a validated visual threshold measurement.
 """
+from game_core import session_problem, stimulus_sizes
 import math
 import random
 from game_core import layout, session_question, save_session
@@ -86,7 +87,7 @@ def calibrate(display, session, path):
         if not state['blocks']:
             state['duration']=min(state['durations'],key=lambda value:abs(value-500))
     if 'radius_px' not in state:
-        sizes = [display.font.size('8+8'), display.font.size('Z+8')]
+        sizes = stimulus_sizes(display.font,session.get('advanced',{}))
         state['radius_px'] = min(session.get('advanced',{}).get('calibration_radius_px',96), display.width//2-max(w for w,h in sizes)//2-8,
                                  display.height//2-max(h for w,h in sizes)//2-8)
         if state['radius_px'] < 16:
@@ -122,6 +123,7 @@ def calibrate(display, session, path):
                           x=display.width//2+round(radius*math.cos(angle)),
                           y=display.height//2+round(radius*math.sin(angle)),
                           a=a,b=b,zero_symbol=session.get('zero_symbol','Z'))
+            target.update(session_problem(session,random.Random(),practice_index,'practice'))
             row = display.trial(target,duration,session['timeout_ms'],'practice',len(session['trials'])+1)
             row['calibration_block'] = block_id
             row['calibration_slot'] = slot

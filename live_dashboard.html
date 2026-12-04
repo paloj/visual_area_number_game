@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Visual Area · Live</title>
+<style>
+:root{color-scheme:dark;font:18px system-ui;background:#0c121c;color:#e1e8f3}body{margin:0;padding:24px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:28px;margin:0}small,p{color:#a0b2c8}.cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.card{background:#1b2c40;border-radius:10px;padding:14px;min-width:135px}.card strong{display:block;font-size:28px}canvas{display:block;width:100%;max-height:68vh;object-fit:contain;background:#101b29;border-radius:12px}button{background:#245d65;color:white;padding:10px;border:0;border-radius:6px;cursor:pointer}#tools{margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}.stream #tools,.stream .help{display:none}#connection{color:#6cddc5}.offline #connection{color:#ffb68f}
+</style>
+<header><div><h1>Visual Area · Live</h1><p id="run">Waiting for saved results…</p></div><div id="connection" role="status">Connecting…</div></header>
+<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing peripheral accuracy heatmap"></canvas>
+<p id="details"></p><small>Peripheral accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers excluded. Small samples remain uncertain.</small>
+<div id="tools"><button id="copy">Copy stream URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
+<p class="help">Use the stream URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers about once a second. Keep the game open.</p>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);let last=null;
+if(params.get('stream')==='1')document.body.classList.add('stream');
+$('names').checked=params.get('name')==='1';
+const percent=s=>s.n?(100*s.correct/s.n).toFixed(1)+'%':'—';
+function draw(d){
+last=d;$('run').textContent=($('names').checked?d.player+' · ':'')+d.mode+' · '+d.status+' · '+(d.exposure??'—')+' ms';
+const total=d.columns*d.rows-1,entries=Object.entries(d.cells);
+const cards=[['Recorded answers',d.recorded],['Center accuracy',percent(d.center)],['Peripheral accuracy',percent(d.peripheral)],['Locations tested',entries.length+' / '+total],['Correct peripheral mean',d.peripheral.mean_ms==null?'—':d.peripheral.mean_ms.toFixed(0)+' ms']];
+if(d.cleared!=null)cards.push(['Squares cleared',d.cleared+' / '+total]);
+if(d.seconds!=null)cards.push([d.time_complete?'Active play':'Play since timer update',Math.floor(d.seconds/60)+':'+String(Math.floor(d.seconds%60)).padStart(2,'0')],['Pauses',d.pauses]);
+$('cards').replaceChildren();for(const [title,value] of cards){const box=document.createElement('div');box.className='card';const label=document.createElement('small'),n=document.createElement('strong');label.textContent=title;n.textContent=value;box.append(label,n);$('cards').append(box)}
+const canvas=$('map');if(canvas.width!==d.width||canvas.height!==d.height){canvas.width=d.width;canvas.height=d.height}const c=canvas.getContext('2d');c.clearRect(0,0,d.width,d.height);
+const cw=d.spacing||d.width/d.columns,ch=d.spacing||d.height/d.rows;
+for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r*d.columns+col],x=d.spacing?d.width/2+(col-Math.floor(d.columns/2))*cw:(col+.5)*cw,y=d.spacing?d.height/2+(r-Math.floor(d.rows/2))*ch:(r+.5)*ch;c.fillStyle=cell?`hsl(${120*cell.correct/cell.n} 60% 40%)`:'#293545';c.fillRect(x-cw/2,y-ch/2,Math.max(1,cw-2),Math.max(1,ch-2))}
+c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();
+$('details').textContent=`Flagged: ${d.flagged} · Timing unknown: ${d.unknown} (retained) · Last saved: ${new Date(d.saved_at*1000).toLocaleTimeString()}`;
+}
+async function refresh(){try{const response=await fetch('/snapshot',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');draw(await response.json());$('connection').textContent='● LIVE · '+new Date().toLocaleTimeString();document.body.classList.remove('offline')}catch(e){$('connection').textContent='Disconnected · showing last saved view';document.body.classList.add('offline')}finally{setTimeout(refresh,1000)}}
+$('names').onchange=()=>{if(last)draw(last)};
+$('copy').onclick=async()=>{const url=new URL(location.href);url.search='?stream=1'+($('names').checked?'&name=1':'');try{await navigator.clipboard.writeText(url.href);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url.href}};
+$('fullscreen').onclick=()=>document.documentElement.requestFullscreen();refresh();
+</script></html>

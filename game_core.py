@@ -25,7 +25,7 @@ class PauseGame(Exception):
         self.open_report = open_report
 
 
-FIELDS = ["trial", "phase", "kind", "cell", "x", "y", "a", "b", "sampling", "zero_symbol", "question_text",
+FIELDS = ["trial", "phase", "kind", "cell", "x", "y", "a", "b", "operation", "sampling", "zero_symbol", "question_text",
           "exposure_ms", "actual_exposure_ms", "response", "outcome",
           "correct", "response_ms", "planned_exposure_ms", "exposure_frames", "software_exposure_ms",
           "timing_mode", "timing_reliable", "timing_flags", "max_present_interval_ms", "onset_interval_ms",
@@ -42,7 +42,54 @@ def question(rng, allow_zero=False):
 
 def question_text(target):
     zero = target.get('zero_symbol', '0')
-    return '+'.join(zero if value == 0 else str(value) for value in (target['a'],target['b']))
+    return {'+':'+','-':'−','*':'×','/':'÷'}[target.get('operation','+')].join(zero if value == 0 else str(value) for value in (target['a'],target['b']))
+
+
+def question_answer(target):
+    a,b=target['a'],target['b']
+    op=target.get('operation','+')
+    return {'+':lambda:a+b,'-':lambda:a-b,'*':lambda:a*b,'/':lambda:a//b}[op]()
+
+
+def session_problem(session, rng, index, stream):
+    operations=session.get('advanced',{}).get('operations','+')
+    a,b=session_question(session,rng,index,stream)
+    if operations=='+':return dict(a=a,b=b,operation='+')
+    # Answer-first blocks preserve 1–9 balance independently for each stream.
+    a,b=answer_first_question(session['seed'],index,stream)
+    total=a+b
+    block,offset=divmod(index,len(operations))
+    order=list(operations)
+    random.Random(f"{session['seed']}:{stream}:{block}:operations_v1").shuffle(order)
+    op=order[offset]
+    local=random.Random(f"{session['seed']}:{stream}:{index}:operands_v1")
+    if op=='-':
+        b=0 if a==0 or b==0 else local.randint(1,9)
+        a=total+b
+    elif op=='*':
+        a=local.choice([n for n in range(1,10) if total%n==0]);b=total//a
+    elif op=='/':
+        b=local.randint(1,9);a=total*b
+    return dict(a=a,b=b,operation=op)
+
+
+def stimulus_sizes(font, settings):
+    operations=settings.get('operations','+')
+    candidates=[]
+    for op in operations:
+        for total in range(1,10):
+            for b in range(10):
+                if op=='+':a=total-b
+                elif op=='-':a=total+b
+                elif op=='*':
+                    if not b or total%b:continue
+                    a=total//b
+                else:
+                    if not b:continue
+                    a=total*b
+                if a<0:continue
+                candidates.append(font.size(question_text(dict(a=a,b=b,operation=op,zero_symbol='Z'))))
+    return candidates
 
 
 def balanced_question(seed, index, stream):

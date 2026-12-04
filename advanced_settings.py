@@ -4,7 +4,7 @@ import re
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
-              auto_pause_every=48)
+              auto_pause_every=48,operations="+")
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
         ('calibration_radius_px','Calibration distance (pixels)'),
@@ -39,6 +39,10 @@ def validate(values):
             if not 1<=number<=500:raise ValueError('Physical dimensions must be between 1 and 500 cm.')
             result[key]=number
         else:result[key]=''
+    operations=str(result['operations']).replace(' ','')
+    if not operations or any(op not in '+-*/' for op in operations):
+        raise ValueError('Select at least one arithmetic operation.')
+    result['operations']=''.join(op for op in '+-*/' if op in operations)
     return result
 
 
@@ -75,63 +79,66 @@ class AdvancedMenu:
     def __init__(self,display,settings,key_bindings=None):
         self.display=display;self.values={k:str(v) for k,v in {**DEFAULTS,**settings}.items()}
         self.key_bindings=dict(DEFAULT_KEY_BINDINGS if key_bindings is None else key_bindings)
-        self.active=FIELDS[0][0];self.replace=True;self.result=None;self.back=False;self.closed=False
-        self.error='';self.boxes={}
+        self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
+        self.error='';self.boxes={};self.tab='Appearance'
+
+    tabs = ('Appearance','Timing','Questions','Display','Controls')
+    tab_fields = {'Appearance': FIELDS[4:10], 'Timing': FIELDS[:4],
+                  'Questions': [], 'Display': FIELDS[10:], 'Controls': []}
+
+    def select_tab(self,tab):
+        self.tab=tab
+        fields=self.tab_fields[tab]
+        self.active=fields[0][0] if fields else None
+        self.replace=True
 
     def draw(self):
         d,pg=self.display,self.display.pg
         d.screen.fill((12,18,28))
-        left,top=(d.width-900)//2,max(8,(d.height-820)//2)
+        left,top=(d.width-900)//2,max(8,(d.height-620)//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
-        label('ADVANCED SETTINGS',left,top)
-        label('Settings are remembered for new runs. Existing runs keep their original values.',
-              left,top+35,(160,178,200))
-        sections=[
-            ('TIMING AND CALIBRATION',
-             'The game requests refresh sync. Short calibration requires a stable startup check.',
-             FIELDS[:5],top+65),
-            ('APPEARANCE',
-             'These settings affect question visibility and task difficulty.',
-             FIELDS[5:10],top+325),
-            ('PHYSICAL DISPLAY NOTES',
-             'Optional notes only; they do not automatically convert pixels to visual angle.',
-             FIELDS[10:],top+585),
-        ]
-        for heading,description,fields,section_top in sections:
-            label(heading,left,section_top,(160,210,200))
-            label(description,left,section_top+25,(160,178,200))
-            for i,(key,title) in enumerate(fields):
-                x=left+(i%2)*460;y=section_top+58+(i//2)*66
-                label(title,x,y)
-                box=pg.Rect(x,y+25,440,34);self.boxes[key]=box
-                pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
-                pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
-                label(self.values[key],x+10,y+32)
-        preview=pg.Rect(left+620,top+325,280,48)
-        try:
-            settings=validate(self.values)
-            pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
-            from wall_break import draw_cracks
-            draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
-            font=pg.font.Font(None,min(settings['font_size'],64))
-            surface=font.render('Z+4',True,rgb(settings['text_hex']))
-            d.screen.blit(surface,surface.get_rect(center=preview.center))
-            pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+25,preview.centery-5),(preview.x+25,preview.centery+5))
-            pg.draw.line(d.screen,rgb(settings['fixation_hex']),(preview.x+20,preview.centery),(preview.x+30,preview.centery))
-        except ValueError:pass
-        label('PREVIEW',left+510,top+335,(160,178,200))
-        label(self.error or 'Apply saves this panel. Defaults restores the recommended values. Cancel discards edits.',
-              left,top+715,
-              (255,160,140) if self.error else (160,178,200))
-        self.buttons={}
-        keys=pg.Rect(left+640,top,260,32);self.buttons['keys']=keys
-        pg.draw.rect(d.screen,(35,75,100),keys,border_radius=6);label('Key mappings...  [K]',keys.x+12,keys.y+7)
+        label('CUSTOMIZE',left,top)
+        label('Saved for new runs. Continued runs keep their original test settings.',left,top+36,(160,178,200))
+        self.buttons={};self.boxes={}
+        for i,tab in enumerate(self.tabs):
+            box=pg.Rect(left+i*180,top+78,170,42);self.buttons['tab:'+tab]=box
+            pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=6)
+            label(tab,box.x+12,box.y+10)
+        for i,(key,title) in enumerate(self.tab_fields[self.tab]):
+            x=left+(i%2)*460;y=top+155+(i//2)*85
+            label(title,x,y)
+            box=pg.Rect(x,y+28,440,38);self.boxes[key]=box
+            pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
+            pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
+            label(self.values[key],x+10,y+36)
+        if self.tab=='Questions':
+            label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+145)
+            for i,(op,name) in enumerate(zip('+-*/',('Addition +','Subtraction -','Multiplication ×','Division ÷'))):
+                box=pg.Rect(left,top+195+i*55,440,42);self.buttons['op:'+op]=box
+                pg.draw.rect(d.screen,(38,121,111) if op in self.values['operations'] else (29,42,60),box,border_radius=6)
+                label(('[x] ' if op in self.values['operations'] else '[ ] ')+name,box.x+12,box.y+10)
+            label('Answers are balanced first. Z means zero; Z+Z is never used.',left,top+435,(160,178,200))
+        if self.tab=='Controls':
+            box=pg.Rect(left,top+170,440,48);self.buttons['keys']=box
+            pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
+            label('Edit key mappings... [K]',box.x+12,box.y+12)
+        if self.tab=='Appearance':
+            try:
+                settings=validate(self.values)
+                preview=pg.Rect(left,top+425,250,55)
+                pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
+                from wall_break import draw_cracks
+                draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
+                font=pg.font.Font(None,settings['font_size'])
+                surface=font.render('Z+4',True,rgb(settings['text_hex']))
+                d.screen.blit(surface,surface.get_rect(center=preview.center))
+                label('Question / crack preview',left+270,top+440,(160,178,200))
+            except ValueError:pass
+        label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+510,(255,160,140) if self.error else (160,178,200))
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
-            box=pg.Rect(left+i*305,top+745,285,40);self.buttons[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+12)
-        label('Tab switches fields. K opens key mappings. Enter applies. Esc cancels. Ctrl+A replaces the value.',
-              left,top+795,(160,178,200))
+            box=pg.Rect(left+i*305,top+550,285,40);self.buttons[key]=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6);label(title,box.x+16,box.y+10)
         pg.display.flip()
 
     def apply(self):
@@ -146,18 +153,26 @@ class AdvancedMenu:
                 if box.collidepoint(event.pos):self.active=key;self.replace=True
             for key,box in self.buttons.items():
                 if box.collidepoint(event.pos):
-                    if key=='apply':self.apply()
+                    if key.startswith('tab:'):self.select_tab(key[4:])
+                    elif key.startswith('op:'):
+                        op=key[3:];current=self.values['operations']
+                        self.values['operations']=current.replace(op,'') if op in current else current+op
+                    elif key=='apply':self.apply()
                     elif key=='back':self.back=True
                     elif key=='keys':self.open_key_mappings()
                     else:self.values={k:str(v) for k,v in DEFAULTS.items()};self.error=''
         elif event.type==pg.KEYDOWN:
             if event.key==pg.K_ESCAPE:self.back=True
             elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):self.apply()
+            elif event.key==pg.K_TAB and getattr(event,'mod',0)&pg.KMOD_CTRL:
+                self.select_tab(self.tabs[(self.tabs.index(self.tab)+1)%len(self.tabs)])
+            elif event.key==pg.K_k:self.open_key_mappings()
+            elif self.active is None:return
             elif event.key==pg.K_TAB:
-                keys=[k for k,_ in FIELDS];step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
+                keys=[k for k,_ in self.tab_fields[self.tab]];step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
                 self.active=keys[(keys.index(self.active)+step)%len(keys)];self.replace=True
             elif event.key in (pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):
-                keys=[key for key,_ in FIELDS];index=keys.index(self.active)
+                keys=[key for key,_ in self.tab_fields[self.tab]];index=keys.index(self.active)
                 if event.key==pg.K_UP:index=(index-2)%len(keys)
                 elif event.key==pg.K_DOWN:index=(index+2)%len(keys)
                 elif event.key==pg.K_LEFT:index=(index-1)%len(keys)

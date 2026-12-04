@@ -7,6 +7,21 @@ from types import SimpleNamespace
 
 
 class DisplayTests(unittest.TestCase):
+    def test_release_waits_for_number_numpad_modifier_and_remapped_keys(self):
+        pg=self.display.pg
+        wrapper=type(pg.key.get_pressed())
+        released=wrapper([False]*512)
+        for key,scan in ((pg.K_1,30),(pg.K_KP1,89),(pg.K_KP0,98),(pg.K_KP9,97),
+                         (pg.K_KP_ENTER,88),(pg.K_LSHIFT,225),(pg.K_RIGHT,79),(pg.K_z,29)):
+            with self.subTest(key=pg.key.name(key)):
+                values=[False]*512;values[scan]=True;held=wrapper(values)
+                self.assertTrue(held[key])
+                with patch.object(pg.key,'get_pressed',side_effect=[held,held,released]) as state, \
+                     patch.object(self.display,'events',return_value=[]),patch.object(self.display,'clock') as clock:
+                    self.display.release_keys()
+                    self.assertEqual(state.call_count,3)
+                    self.assertEqual(clock.tick.call_count,2)
+
     def test_menu_remembers_player_and_physical_settings(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -29,11 +44,11 @@ class DisplayTests(unittest.TestCase):
         from advanced_settings import validate,DEFAULTS
         pg=self.display.pg
         base=pg.Surface((64,64));base.fill((24,37,49))
-        original=pg.image.tostring(base,'RGB');differences=[]
+        original=pg.image.tobytes(base,'RGB');differences=[]
         for opacity in (0,35,100):
             surface=base.copy()
             draw_cracks(pg,surface,pg.Rect(0,0,64,64),4,(205,226,230),opacity)
-            rendered=pg.image.tostring(surface,'RGB')
+            rendered=pg.image.tobytes(surface,'RGB')
             differences.append(sum(abs(a-b) for a,b in zip(original,rendered)))
             self.assertEqual(validate({'wall_crack_opacity':opacity})['wall_crack_opacity'],opacity)
         self.assertEqual(differences[0],0)
@@ -261,6 +276,26 @@ class DisplayTests(unittest.TestCase):
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['resume'].center))
             self.assertEqual(menu.action,'resume')
 
+    def test_pause_analysis_saves_current_run_and_stays_paused(self):
+        from pathlib import Path
+        from pause_menu import PauseMenu
+        pg=self.display.pg
+        path=Path('saves/current.json')
+        session=dict(trials=[],schedule=[],trial_budget=480)
+        menu=PauseMenu(self.display,session,path)
+        menu.draw()
+        with patch('pause_menu.save_session') as save, \
+             patch('pause_menu.write_dashboard',return_value=Path('saves/results_analysis.html')) as report, \
+             patch('pause_menu.webbrowser.open',return_value=True) as browser, \
+             patch.object(pg.display,'iconify'):
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['analysis'].center))
+            save.assert_called_once_with(path,session)
+            report.assert_called_once_with(path.parent,selected_run=path)
+            browser.assert_called_once()
+            self.assertIsNone(menu.action)
+            menu.handle(pg.event.Event(pg.WINDOWFOCUSLOST))
+            self.assertIsNone(menu.action)
+
     def test_pause_menu_return_button_and_shortcut(self):
         from pause_menu import PauseMenu
         pg=self.display.pg
@@ -321,6 +356,21 @@ class DisplayTests(unittest.TestCase):
         menu.screen='setup'
         menu.handle(pg.event.Event(pg.QUIT))
         self.assertTrue(menu.cancelled)
+
+    def test_customize_tabs_and_operation_selection(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS
+        pg=self.display.pg
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['tab:Questions'].center))
+        menu.draw()
+        self.assertEqual(menu.boxes,{})
+        for op in '-*/':
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['op:'+op].center))
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertEqual(menu.result['operations'],'+-*/')
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_TAB,mod=pg.KMOD_CTRL))
+        self.assertEqual(menu.tab,'Timing')
 
     def test_advanced_hex_edit_apply_and_cancel(self):
         from advanced_settings import AdvancedMenu,DEFAULTS
@@ -387,7 +437,7 @@ class DisplayTests(unittest.TestCase):
         for hits in range(5):
             surface=pg.Surface((64,64));surface.fill((24,37,49))
             draw_cracks(pg,surface,pg.Rect(0,0,64,64),hits)
-            pictures.append(pg.image.tostring(surface,'RGB'))
+            pictures.append(pg.image.tobytes(surface,'RGB'))
         self.assertEqual(len(set(pictures)),5)
 
     def test_synced_trial_holds_exact_number_of_frames(self):

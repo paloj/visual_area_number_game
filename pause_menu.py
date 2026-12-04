@@ -1,6 +1,9 @@
 """Pause controls; raw events keep browser focus changes from closing the game."""
 from datetime import datetime, timezone
 import webbrowser
+from pathlib import Path
+from results_analysis import write_dashboard
+from live_dashboard import start_live_dashboard
 
 from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
 from advanced_settings import key_label
@@ -28,7 +31,7 @@ class PauseMenu:
     def draw(self):
         d, pg = self.display, self.display.pg
         d.clear()
-        left, top = (d.width-760)//2, (d.height-475)//2
+        left, top = (d.width-760)//2, (d.height-590)//2
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
         wall=self.session.get('sampling')=='wall_break'
@@ -46,14 +49,16 @@ class PauseMenu:
               'An interrupted question restarts when you continue.',top+77,(160,178,200))
         for i,(action,title) in enumerate((('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Esc]'),
                                          ('heatmap',f'View heatmap  [{key_label(self.display.key_bindings,"heatmap")}]'),
+                                         ('analysis','Results & analysis'),
+                                         ('live','Live dashboard / streaming'),
                                          ('menu','Return to main menu  [M]'),
                                          ('quit','Save and exit  [Q]'))):
-            box = pg.Rect(left,top+125+i*65,760,50)
+            box = pg.Rect(left,top+125+i*60,760,50)
             self.buttons[action] = box
             pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=6)
             d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+18,box.y+15))
-        label(self.notice,top+410,(160,178,200))
-        label('No answers or response time are recorded while paused.',top+445,(160,178,200))
+        label(self.notice,top+500,(160,178,200))
+        label('No answers or response time are recorded while paused.',top+535,(160,178,200))
         pg.display.flip()
 
     def handle(self,event):
@@ -75,8 +80,39 @@ class PauseMenu:
             action = next((a for a,b in self.buttons.items() if b.collidepoint(event.pos)),None)
         if action == 'heatmap':
             self.generate()
+        elif action == 'analysis':
+            self.open_analysis()
+        elif action == 'live':
+            self.open_live()
         elif action:
             self.action = action
+
+    def open_live(self):
+        try:
+            save_session(self.path,self.session)
+            url=start_live_dashboard(self.path)
+            self.display.live_dashboard_url=url
+            write_dashboard(Path(self.path).parent,selected_run=self.path,live_url=url)
+            self.notice='Live view ready. Return here and Continue to start updating.'
+            self.display.pg.display.iconify()
+            if not webbrowser.open(url):self.notice=f'Open live view: {url}'
+        except (OSError,ValueError,ImportError,EOFError) as error:
+            self.notice='Could not open live view. Your answers remain saved.'
+            print('Live dashboard error:',error)
+
+    def open_analysis(self):
+        try:
+            save_session(self.path,self.session)
+            options={}
+            if getattr(self.display,'live_dashboard_url',None):options['live_url']=self.display.live_dashboard_url
+            report=write_dashboard(Path(self.path).parent,selected_run=self.path,**options)
+            self.notice='Analysis saved. Return here and choose Continue when ready.'
+            self.display.pg.display.iconify()
+            if not webbrowser.open(report.resolve().as_uri()):
+                self.notice='Analysis saved in the saves folder; browser could not be opened.'
+        except (OSError,ValueError,ImportError) as error:
+            self.notice='Could not open analysis. Your answers remain saved.'
+            print('Analysis export error:',error)
 
     def show(self, open_report=False):
         pg = self.display.pg
