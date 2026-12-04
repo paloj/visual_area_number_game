@@ -82,4 +82,5 @@ def plan_summary(mode,width,height,text_size,questions,preference,pace):
                 f'{repeat_text} answers per location; all regions sampled, including corners.')
     policy=expansion_policy(pace,preference)
     return (f'{questions} questions: up to {questions//2} peripheral trials. Location count is adaptive.',
-            f'{PACE_LABELS[pace]} expansion; {PREFERENCE_LABELS[preference].lower()}; fewer repeats in successful neighborhoods.')
+            f'{PACE_LABELS[pace]} expansion: opens after {policy["success_threshold"]} successes; '
+            f'gaps filled to {policy["gap_target"]} answers ({PREFERENCE_LABELS[preference]}).')

@@ -11,25 +11,21 @@ from wall_break import board_state
 
 
 class MainMenuTests(unittest.TestCase):
-    def test_both_intro_screens_return_to_menu_before_any_answers(self):
-        for intro_number in (1,2):
-            class IntroExit(FakeDisplay):
-                messages=0
-                def message(self,lines):
-                    self.messages+=1
-                    if self.messages==intro_number:
-                        assert self.intro_active and not self.calibration_active
-                        raise ReturnToMenu
-            with self.subTest(intro=intro_number),TemporaryDirectory() as directory, \
-                 patch('visual_game.Display',IntroExit),patch('builtins.print'), \
-                 patch('start_menu.StartMenu.show',return_value=None) as menu:
-                args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Intro',timeout=5,
-                    output=directory,sampling='wall_break',spacing=32,questions=40,skip_practice=True,exposure_ms=250,no_menu=True)
-                run(args)
-                saved=load_session(next(Path(directory).glob('*.json')))
-                self.assertEqual(saved['status'],'paused')
-                self.assertEqual(saved['trials'],[])
-                menu.assert_called_once()
+    def test_intro_screen_returns_to_menu_before_any_answers(self):
+        class IntroExit(FakeDisplay):
+            def message(self,lines):
+                assert self.intro_active and not self.calibration_active
+                raise ReturnToMenu
+        with TemporaryDirectory() as directory, \
+             patch('visual_game.Display',IntroExit),patch('builtins.print'), \
+             patch('start_menu.StartMenu.show',return_value=None) as menu:
+            args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Intro',timeout=5,
+                output=directory,sampling='wall_break',spacing=32,questions=40,skip_practice=True,exposure_ms=250,no_menu=True)
+            run(args)
+            saved=load_session(next(Path(directory).glob('*.json')))
+            self.assertEqual(saved['status'],'paused')
+            self.assertEqual(saved['trials'],[])
+            menu.assert_called_once()
 
     def test_calibration_escape_preserves_completed_answers_and_opens_menu(self):
         class CalibrationExit(FakeDisplay):

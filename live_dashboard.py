@@ -7,6 +7,7 @@ from statistics import mean
 from urllib.parse import urlsplit
 
 _workers={}
+PAGE_ROUTES=('/','/heatmap','/stats')
 
 
 def snapshot(session):
@@ -42,7 +43,7 @@ def make_server(path,port=0):
         def log_message(self,*args):pass
         def do_GET(self):
             route=urlsplit(self.path).path
-            if route=='/':body=template;mime='text/html; charset=utf-8'
+            if route in PAGE_ROUTES:body=template;mime='text/html; charset=utf-8'
             elif route=='/snapshot':
                 try:
                     stat=path.stat();version=(stat.st_mtime_ns,stat.st_size)

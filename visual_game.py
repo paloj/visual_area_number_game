@@ -538,19 +538,46 @@ def _run_once(args):
         if len(measured_trials(session)) == trial_budget(session) or session["status"] == "no_peripheral_success":
             print("Session already ended:", write_heatmap(path, session))
             return
-        display.message(["Visual area number game",
-                         timing_note,
-                         "Keep your eyes on the center, including for peripheral questions.",
-                         "Answer the addition with 0-9. Space = couldn't tell.",
-                         ("Z means zero (Z+4 = 4). Answers are 1-9; there are no Z+Z questions."
-                          if session.get('question_pool') in ('balanced_z_v1','answer_balanced_z_v2') else
-                          "Z represents zero. Use the normal number keys to answer."),
-                         f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} pauses. "
-                         f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'heatmap')} opens your heatmap. "
-                         "Esc returns to the menu here, or pauses during play.",
-                         "Switching away from the game pauses it automatically.",
-                         "Use the same screen, seating distance and posture when resuming.",
-                         "Press Space to continue."])
+        wall=session.get('sampling')=='wall_break'
+        if wall:
+            from wall_break import rules
+            wall_rules=rules(session)
+        auto_pause_every=session.get('advanced',{}).get('auto_pause_every',DEFAULTS['auto_pause_every'])
+        if session.get('sampling_mode')=='fill_gaps':
+            description='Filling gaps between existing measurements. Original results are preserved.'
+        elif wall:
+            description=f'Wall Break {session.get("wall_difficulty","easy").title()}: {wall_rules["hits_to_break"]} correct to break; {wall_rules["revival_misses"]} wrong revives neighbors.'
+        elif session.get('sampling')=='adaptive':
+            description=f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
+        elif session.get('sampling')=='whole_screen':
+            description=f'Whole screen: {session["screen_plan"]["planned_locations"]} peripheral locations.'
+        else:
+            description=f'{session["grid"]} x {session["grid"]} grid.'
+        exposure_known=session.get('exposure_ms') is not None
+        zero_note=('Z means zero (Z+4 = 4), with no Z+Z questions.'
+                   if session.get('question_pool') in ('balanced_z_v1','answer_balanced_z_v2') else
+                   'Z represents zero.')
+        pause_key=key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')
+        heatmap_key=key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'heatmap')
+        if wall:
+            budget_line='No question limit. Clear the board to finish; center misses restore the latest break.'
+        else:
+            breaks=f'; break every {auto_pause_every}' if auto_pause_every else ''
+            budget_line=f'Up to {trial_budget(session)} questions, alternating center and peripheral{breaks}.'
+        display.message([
+            'Visual area number game',
+            timing_note,
+            *([f'Exposure: {session["exposure_ms"]:.2f} ms requested, '
+               f'{session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms planned.']
+              if exposure_known else []),
+            description,
+            budget_line,
+            '',
+            'Keep your eyes on the center, including for peripheral questions.',
+            f'Answer with 0-9. {zero_note} Space = couldn\'t tell.',
+            '',
+            f'{pause_key} pauses (also automatic when you switch away). {heatmap_key} opens the heatmap. Esc returns to the menu.',
+            'Press Space to begin or resume.'])
         if session["exposure_ms"] is None and not practice(display, session, path):
             return
         display.calibration_active=False
@@ -562,23 +589,6 @@ def _run_once(args):
         if wall:display.wall_session=session
         auto_pause_every=session.get('advanced',{}).get('auto_pause_every',DEFAULTS['auto_pause_every'])
         adaptive = session.get("sampling") == "adaptive"
-        if wall:
-            from wall_break import rules
-            wall_rules=rules(session)
-        description = (f'Wall Break {session.get("wall_difficulty","easy").title()}: {wall_rules["hits_to_break"]} correct to break; {wall_rules["revival_misses"]} wrong revives neighbors.' if wall else
-                       'Filling gaps between existing measurements. Original results are preserved.'
-                       if session.get('sampling_mode')=='fill_gaps' else
-                       f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
-                       if adaptive else (f'Whole screen: {session["screen_plan"]["planned_locations"]} peripheral locations.'
-                                         if session.get('sampling')=='whole_screen' else f'{session["grid"]} x {session["grid"]} grid.'))
-        display.message([f'Requested exposure: {session["exposure_ms"]:.2f} ms. Planned: {session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms.',
-                         description,
-                         *(['Cracks accumulate. Center misses restore the latest break. Red = misses.'] if wall else []),
-                         'Clear the whole board to finish. No question limit; pause and continue anytime.' if wall else
-                         f'Up to {trial_budget(session)} measured questions; save and stop whenever needed.',
-                         *([f"Questions alternate center, then peripheral. Breaks every {auto_pause_every} questions."]
-                           if auto_pause_every else ["Questions alternate center, then peripheral. No automatic breaks."]),
-                         "Press Space to begin or resume. Esc returns to the main menu."])
         display.intro_active=False
         if wall_timer:wall_timer.start()
         start = len(measured_trials(session))
