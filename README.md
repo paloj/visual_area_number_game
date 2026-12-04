@@ -655,20 +655,21 @@ Technical tabs and Wall Break appearance fields follow the relevant feature grou
 
 #### Screen size and menu size
 
-Menus and messages size themselves for the screen. Up to 1200 pixels of screen
-height (1080p, 1920×1200, 1366×768, 1280×720 and similar) they look exactly as
-before. Taller screens scale up in quarter steps (1440p ×1.25, 4K ×2, 8K ×4), and
-screens too small for the menus scale down (down to ×0.5). **Customize > Interface >
-Menu size** (U) overrides this with 50%–400%; it is applied immediately, is never
+Menus and messages size themselves for the screen. Up to 1440 pixels of screen
+height (1080p, 1440p including ultrawide, 1366×768, 1280×720 and similar) they look
+exactly as before. Taller screens scale up in quarter steps relative to 1440p (4K ×1.5,
+5K ×2, 8K ×3), and screens too small for the menus scale down (down to ×0.5).
+**Customize > Interface > Menu size** (U) overrides this with 50%–400%; it is applied
+immediately, is never
 larger than the screen can hold, and is a display preference only: it is not saved in
 sessions and never changes results. Use 100% to keep the pre-scaling look on a tall screen.
 
 The question size, neighbor spacing, calibration distance and fixation cross are
 measurement settings and are **never** scaled automatically, because they define what
-was tested. On screens taller than 1200 pixels the new-run setup offers
+was tested. On screens taller than 1440 pixels the new-run setup offers
 *Use N px text* (Ctrl+U) once per screen resolution: it sets all four to the same share
-of the screen height as the defaults have on 1080p (4K: 64 px text, 64 px spacing, 192 px
-calibration distance, 10 px fixation arms). **Keep** leaves them as they are. Neither
+of the screen height as the defaults have on 1440p (4K: 48 px text, 48 px spacing, 144 px
+calibration distance, 8 px fixation arms). **Keep** leaves them as they are. Neither
 choice touches saved runs, and a run changes only when you start a new one with the
 suggested sizes. Different sizes or resolutions are different setups, so such runs are
 not combined with earlier ones in results comparisons.

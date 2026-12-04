@@ -77,7 +77,7 @@ def key_label(bindings,action):
 from interface_settings import (APP_DEFAULTS,LIVE_FEATURE_CHOICES,DETAIL_LEVELS,
     FEATURE_LABELS,INTERFACE_PRESETS,validate_app_settings,interface_features,
     select_interface_preset,live_features_active,live_features_status)
-from ui_scale import UI_SCALE_CHOICES
+from ui_scale import available_scale_choices
 
 
 def rgb(color):
@@ -121,8 +121,10 @@ class AdvancedMenu:
                                                          technical=self.app[key]=='research')
 
     def cycle_ui_scale(self):
-        choices=UI_SCALE_CHOICES
-        self.app['ui_scale']=choices[(choices.index(self.app['ui_scale'])+1)%len(choices)]
+        choices=available_scale_choices(self.display.width,self.display.height)
+        current=self.app['ui_scale']
+        # A saved choice this screen cannot show (such as one from another monitor) restarts at Auto.
+        self.app['ui_scale']=choices[(choices.index(current)+1)%len(choices)] if current in choices else choices[0]
         self.sync_ui_scale()
 
     def sync_ui_scale(self):

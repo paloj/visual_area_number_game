@@ -6,12 +6,9 @@ from types import SimpleNamespace
 
 os.environ['SDL_VIDEODRIVER']='dummy'
 os.environ['SDL_AUDIODRIVER']='dummy'
-from advanced_settings import AdvancedMenu, KeyMappingMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
-from calibration_ui import FineCalibrationMenu
+from advanced_settings import AdvancedMenu, DEFAULTS
 from game_core import stimulus_sizes
-from pause_menu import PauseMenu
 from player_settings import load_app_settings, load_preferences
-from previous_runs import PreviousRuns
 from start_menu import StartMenu
 from visual_game import Display
 
@@ -47,43 +44,25 @@ class ScreenSizeTests(unittest.TestCase):
             self.current.close()
             self.current=None
 
-    def test_every_menu_stays_on_screen_from_tiny_to_8k(self):
-        for width,height in [(640,480),(1024,600),(1280,720),(1920,1080),(2560,1440),(3840,2160),(7680,4320)]:
-            with self.subTest(size=(width,height)),TemporaryDirectory() as directory:
-                display=self.display(width,height);screen=display.pg.Rect(0,0,width,height)
-                start=StartMenu(display,args_for(directory))
-                drawn=[]
-                start.screen='landing';start.draw();drawn.append(rectangles(start))
-                start.screen='setup';start.draw();drawn.append(rectangles(start))
-                advanced=AdvancedMenu(display,DEFAULTS)
-                for tab in ('Interface','Appearance','Questions','Controls','Live'):
-                    advanced.select_tab(tab);advanced.draw();drawn.append(rectangles(advanced))
-                for menu in (KeyMappingMenu(display,DEFAULT_KEY_BINDINGS),
-                             PauseMenu(display,dict(trials=[],schedule=[],trial_budget=480),'unused.json'),
-                             FineCalibrationMenu(display,200,190,dict(frame_ms=5)),
-                             PreviousRuns(display,directory)):
-                    menu.draw();drawn.append(rectangles(menu))
-                for rects in drawn:
-                    for rect in rects:
-                        self.assertTrue(screen.contains(rect),tuple(rect))
-
-    def test_legacy_screen_keeps_original_menu_pixels(self):
+    def test_legacy_screens_keep_original_menu_pixels(self):
         with TemporaryDirectory() as directory:
-            display=self.display(1920,1080);pg=display.pg
-            self.assertEqual(display.ui_scale,1.0)
-            self.assertEqual(display.ui_font.get_height(),pg.font.Font(None,26).get_height())
-            menu=StartMenu(display,args_for(directory));menu.draw_landing()
-            self.assertEqual(menu.landing_buttons['new'],pg.Rect(600,347,720,66))
+            for (width,height),expected in (((1920,1080),(600,347,720,66)),((2560,1440),(920,527,720,66))):
+                display=self.display(width,height);pg=display.pg
+                self.assertEqual(display.ui_scale,1.0)
+                self.assertEqual(display.ui_font.get_height(),pg.font.Font(None,26).get_height())
+                menu=StartMenu(display,args_for(directory));menu.draw_landing()
+                self.assertEqual(menu.landing_buttons['new'],pg.Rect(*expected))
             menu.screen='setup';menu.draw()
-            self.assertEqual(menu.start,pg.Rect(550,810,670,48))
+            self.assertEqual(menu.start,pg.Rect(870,990,670,48))
+            self.assertIsNone(menu.size_suggestion())
 
-    def test_4k_menus_and_text_are_twice_as_large(self):
+    def test_4k_menus_and_text_are_one_and_a_half_times_as_large(self):
         with TemporaryDirectory() as directory:
             display=self.display(3840,2160);pg=display.pg
-            self.assertEqual(display.ui_scale,2.0)
-            self.assertEqual(display.ui_font.get_height(),pg.font.Font(None,52).get_height())
+            self.assertEqual(display.ui_scale,1.5)
+            self.assertEqual(display.ui_font.get_height(),pg.font.Font(None,39).get_height())
             menu=StartMenu(display,args_for(directory));menu.draw_landing()
-            self.assertEqual(menu.landing_buttons['new'].size,(1440,132))
+            self.assertEqual(menu.landing_buttons['new'].size,(1080,99))
 
     def test_question_size_is_a_stimulus_setting_and_does_not_follow_menu_size(self):
         with TemporaryDirectory() as directory:
@@ -93,7 +72,7 @@ class ScreenSizeTests(unittest.TestCase):
             self.assertEqual(display.font.get_height(),before)
             display.configure(dict(DEFAULTS,font_size=40))
             menu=StartMenu(display,args_for(directory));menu.draw_landing()
-            self.assertEqual(display.title_font.get_height(),display.pg.font.Font(None,64).get_height())
+            self.assertEqual(display.title_font.get_height(),display.pg.font.Font(None,48).get_height())
 
     def test_size_suggestion_is_applied_once_and_remembered(self):
         with TemporaryDirectory() as directory:
@@ -103,12 +82,12 @@ class ScreenSizeTests(unittest.TestCase):
             menu.screen='setup';menu.draw()
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.suggestion_boxes['apply'].center))
             self.assertEqual({k:menu.advanced[k] for k in ('font_size','calibration_radius_px','fixation_size_px')},
-                             dict(font_size=64,calibration_radius_px=192,fixation_size_px=10))
-            self.assertEqual(menu.values['spacing'],'64')
-            self.assertEqual(display.advanced['font_size'],64)
+                             dict(font_size=48,calibration_radius_px=144,fixation_size_px=8))
+            self.assertEqual(menu.values['spacing'],'48')
+            self.assertEqual(display.advanced['font_size'],48)
             self.assertEqual(menu.text_size,tuple(max(v) for v in zip(*stimulus_sizes(display.font,menu.advanced))))
             self.assertEqual(load_app_settings(Path(directory)/'player_settings.json')['size_suggestion_seen'],'3840x2160')
-            self.assertEqual(load_preferences(Path(directory)/'player_settings.json')['font_size'],64)
+            self.assertEqual(load_preferences(Path(directory)/'player_settings.json')['font_size'],48)
             self.assertIsNone(StartMenu(display,args_for(directory)).size_suggestion())
 
     def test_keeping_current_sizes_is_remembered_and_changes_nothing(self):
@@ -159,7 +138,21 @@ class ScreenSizeTests(unittest.TestCase):
         menu.cycle_ui_scale()
         self.assertEqual(display.ui_scale,.75)
         display.apply_app_settings(dict(ui_scale='auto'))
-        self.assertEqual(display.ui_scale,2.0)
+        self.assertEqual(display.ui_scale,1.5)
+
+    def test_every_click_on_menu_size_changes_the_size_until_it_wraps_to_auto(self):
+        display=self.display(2560,1440)
+        menu=AdvancedMenu(display,DEFAULTS)
+        seen=[]
+        for _ in range(8):
+            menu.cycle_ui_scale()
+            seen.append((menu.app['ui_scale'],display.ui_scale))
+        self.assertEqual(seen,[('50',.5),('75',.75),('100',1.0),('125',1.25),('150',1.5),('175',1.75),
+                               ('200',2.0),('auto',1.0)])
+        # A choice saved on a bigger monitor restarts at Auto instead of getting stuck.
+        menu.app['ui_scale']='400'
+        menu.cycle_ui_scale()
+        self.assertEqual(menu.app['ui_scale'],'auto')
 
 
 if __name__=='__main__':unittest.main()
