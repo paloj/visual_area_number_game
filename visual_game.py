@@ -398,6 +398,8 @@ def _run_once(args):
             session['adaptive_version']=8
     display = None
     wall_timer=None
+    current_live=None
+    live_line=''
     return_to_menu=False
     path = Path(args.resume) if args.resume else None
     if args.resume and getattr(args,'extend',0):
@@ -506,6 +508,19 @@ def _run_once(args):
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
             save_session(path, session)
         from pause_menu import pause_session
+        from live_dashboard import restore_live_dashboard, start_current_dashboard
+        from advanced_settings import live_features_active, live_features_status
+        from player_settings import load_app_settings
+        app_settings=load_app_settings(Path(args.output)/'player_settings.json')
+        display.live_features_enabled=live_features_active(app_settings)
+        live_line=live_features_status(app_settings)
+        if path and session and display.live_features_enabled:
+            try:current_live=start_current_dashboard(path)
+            except (OSError,ValueError,EOFError) as error:
+                live_line='Live views: unavailable – the local port is busy (see console)'
+                print('Current live dashboard error:',error)
+            live_url=restore_live_dashboard(path)
+            if live_url:display.live_dashboard_url=live_url
         if session.get('sampling')=='wall_break':
             from wall_timer import WallPlayTimer
             wall_timer=WallPlayTimer(session)
@@ -567,6 +582,7 @@ def _run_once(args):
         display.message([
             'Visual area number game',
             timing_note,
+            live_line,
             *([f'Exposure: {session["exposure_ms"]:.2f} ms requested, '
                f'{session.get("exposure_plan",{}).get("planned_exposure_ms",session["exposure_ms"]):.2f} ms planned.']
               if exposure_known else []),
@@ -661,6 +677,9 @@ def _run_once(args):
         if wall_timer:
             wall_timer.stop()
             if session and path:save_session(path,session)
+        if current_live:
+            current_live.terminate()
+            current_live.join(timeout=5)
         if display:
             display.close()
         if session and path and path.exists():

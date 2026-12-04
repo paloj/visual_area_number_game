@@ -1,53 +1,103 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Visual Area · Live</title>
 <style>
-:root{color-scheme:dark;font:18px system-ui;background:#0c121c;color:#e1e8f3}body{margin:0;padding:24px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:28px;margin:0}small,p{color:#a0b2c8}.cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.card{background:#1b2c40;border-radius:10px;padding:14px;min-width:135px}.card strong{display:block;font-size:28px}canvas{display:block;width:100%;max-height:68vh;object-fit:contain;background:#101b29;border-radius:12px}button{background:#245d65;color:white;padding:10px;border:0;border-radius:6px;cursor:pointer}#tools{margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}.stream #tools,.stream .help,.stream #embed{display:none}#connection{color:#6cddc5}.offline #connection{color:#ffb68f}#embed{margin-top:28px;border-top:1px solid #2a3b50;padding-top:16px}h2{font-size:20px;margin:0 0 8px}#embed label{margin-right:18px}input,select{font:inherit;background:#1b2c40;color:inherit;border:1px solid #3c556f;border-radius:6px;padding:8px}#refreshMs{width:90px}.link{display:grid;grid-template-columns:170px 1fr auto auto;gap:8px;align-items:center;margin:8px 0}.link input{width:100%;box-sizing:border-box;font-size:15px}.link small{display:block}
-html.widget,html.widget body{background:transparent}body.widget{padding:0;overflow:hidden}body.widget header,body.widget #tools,body.widget .help,body.widget #details,body.widget .caption,body.widget #embed{display:none}body.widget canvas{max-height:none;border-radius:0;background:transparent}body.widget.offline{opacity:.55}
+:root{color-scheme:dark;font:18px system-ui;background:#0c121c;color:#e1e8f3}body{margin:0;padding:24px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:28px;margin:0}small,p{color:#a0b2c8}.cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.card{background:#1b2c40;border-radius:10px;padding:14px;min-width:135px}.card strong{display:block;font-size:28px}canvas{display:block;width:100%;max-height:68vh;object-fit:contain;background:#101b29;border-radius:12px}button{background:#245d65;color:white;padding:10px;border:0;border-radius:6px;cursor:pointer}#tools{margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}.stream #tools,.stream .help,.stream #embed,.stream #topnav{display:none}#connection{color:#6cddc5}.offline #connection{color:#ffb68f}#embed{margin-top:28px;border-top:1px solid #2a3b50;padding-top:16px}h2{font-size:20px;margin:0 0 8px}#embed label{margin-right:18px}input,select{font:inherit;background:#1b2c40;color:inherit;border:1px solid #3c556f;border-radius:6px;padding:8px}#refreshMs{width:90px}.link{display:grid;grid-template-columns:170px 1fr auto auto;gap:8px;align-items:center;margin:8px 0}.link input{width:100%;box-sizing:border-box;font-size:15px}.link small{display:block}
+#topnav{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 0}#topnav a{padding:8px 14px;border-radius:6px;color:#e1e8f3;text-decoration:none;border:1px solid transparent}#topnav a:hover{background:#1b2c40}#topnav a[aria-current]{background:#245d65;border-color:#3d8a8f}#topnav a.quiet{margin-left:auto;color:#a0b2c8}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #9edfd4;outline-offset:3px}
+body:not(.tools) #embed{display:none}.setup{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px}@media(max-width:1000px){.setup{display:block}}
+#previewBox{position:relative;overflow:hidden;border:1px solid #3c556f;border-radius:8px;background:repeating-conic-gradient(#26364a 0% 25%,#1b2a3c 0% 50%) 0 0/20px 20px}#previewFrame{position:absolute;top:0;left:0;border:0;transform-origin:0 0;background:transparent}.note{font-size:15px}
+#waiting{display:none}body.widget #waiting{position:fixed;inset:0;display:grid;place-items:center;color:#c3d0e0;font-size:clamp(14px,4vmin,40px);text-shadow:0 1px 4px #000a;pointer-events:none}body.widget.hasdata #waiting,body.widget.quiet #waiting{display:none}
+html.widget,html.widget body{background:transparent}body.widget{padding:0;overflow:hidden}body.widget header,body.widget #tools,body.widget .help,body.widget #details,body.widget .caption,body.widget #embed,body.widget #topnav{display:none}body.widget canvas{max-height:none;border-radius:0;background:transparent}body.widget.offline{opacity:.55}
 body.heatmap #cards{display:none}body.heatmap canvas{width:100vw;height:100vh;object-fit:contain}
 body.stats canvas{display:none}body.stats #cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;height:100vh;margin:0;align-content:center;padding:12px;box-sizing:border-box}body.stats .card{min-width:0;background:rgba(27,44,64,.92)}body.stats .card strong{font-size:clamp(20px,5vh,44px)}
 </style>
 <header><div><h1>Visual Area · Live</h1><p id="run">Waiting for saved results…</p></div><div id="connection" role="status">Connecting…</div></header>
-<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing peripheral accuracy heatmap"></canvas>
+<nav id="topnav" aria-label="Dashboard navigation"></nav>
+<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing peripheral accuracy heatmap"></canvas><div id="waiting" role="status"></div>
 <p id="details"></p><small class="caption">Peripheral accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers excluded. Small samples remain uncertain.</small>
 <div id="tools"><button id="copy">Copy stream URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
-<section id="embed"><h2>Corner widgets</h2><p class="help">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p><label>Format <select id="format"></select></label><label>Refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label><div id="links"></div></section>
-<p class="help">Use the stream URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers at the refresh interval above (default 1 second). Keep the game open.</p>
+<section id="embed"><h2 id="setup">Stream setup</h2><p class="help" id="widgetHelp">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p>
+<div class="setup"><div><label>Format <select id="format"></select></label><label>Refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
+<div><label><input id="quiet" type="checkbox"> Hide the “Waiting for game” message in the overlay</label></div><div id="links"></div>
+<p class="note">Widget overlays never show your player name. Copied URLs always use real data, never demo data.</p><button id="copyDemo">Copy positioning URL (demo data)</button> <span id="copiedDemo"></span>
+<p class="note">In OBS: Sources → + → Browser, paste the URL, and set the width and height shown. The source waits for the game and connects by itself, so you can set it up first.</p></div>
+<div><label>Preview <select id="previewWidget"><option value="heatmap">Peripheral heatmap</option><option value="stats">Mini stats</option></select></label><label><input id="demoPreview" type="checkbox" checked> Use demo data</label>
+<div id="previewBox"><iframe id="previewFrame" title="Overlay preview"></iframe></div><p class="note">The checkerboard shows what is transparent.</p></div></div></section>
+<p class="help" id="liveHelp">Use the stream URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers at the refresh interval above (default 1 second). Keep the game open.</p>
 <script>
 'use strict';
-const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);let last=null;
-const view={'/heatmap':'heatmap','/stats':'stats'}[location.pathname]||'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),current=location.protocol==='file:';let last=null;
+const currentToken='__CURRENT_TOKEN__',currentBase='http://127.0.0.1:__CURRENT_PORT__',resultsFile='__RESULTS_FILE__';
+const hubPrefs=(()=>{try{return JSON.parse('__HUB_PREFS__')}catch(e){return {}}})();
+const requestedView=current?params.get('view'):{'/heatmap':'heatmap','/stats':'stats'}[location.pathname];
+const view=['heatmap','stats'].includes(requestedView)?requestedView:'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
+const streamTools=!current||(params.has('tools')?params.get('tools')==='1':hubPrefs.streaming_tools===true),demo=params.get('demo')==='1';
 let pollMs=clampMs(params.get('refresh')??1000);
-if(view!=='full')document.body.classList.add('widget',view);
+if(view!=='full'){document.documentElement.classList.add('widget');document.body.classList.add('widget',view)}
 if(params.get('stream')==='1')document.body.classList.add('stream');
+if(params.get('quiet')==='1')document.body.classList.add('quiet');
+if(streamTools&&view==='full')document.body.classList.add('tools');
+if(current){$('copy').hidden=true;$('widgetHelp').textContent='Pick a format, preview it, then copy a URL into an OBS Browser Source at the suggested size. For a URL tied to one run, use Live dashboard / streaming in the game’s pause menu.';$('liveHelp').textContent='This local view follows the current game. Leave it open; it reconnects automatically when a game starts.'}
 $('names').checked=params.get('name')==='1';
 const percent=s=>s.n?(100*s.correct/s.n).toFixed(1)+'%':'—';
 function draw(d){
-last=d;$('run').textContent=($('names').checked?d.player+' · ':'')+d.mode+' · '+d.status+' · '+(d.exposure??'—')+' ms';
+last=d;document.body.classList.add('hasdata');$('run').textContent=(d.demo?'Demo data · ':'')+($('names').checked&&!d.demo?d.player+' · ':'')+d.mode+' · '+d.status+' · '+(d.exposure??'—')+' ms';
 const total=d.columns*d.rows-1,entries=Object.entries(d.cells);
 const cards=[['Recorded answers',d.recorded],['Center accuracy',percent(d.center)],['Peripheral accuracy',percent(d.peripheral)],['Locations tested',entries.length+' / '+total],['Correct peripheral mean',d.peripheral.mean_ms==null?'—':d.peripheral.mean_ms.toFixed(0)+' ms']];
 if(d.cleared!=null)cards.push(['Squares cleared',d.cleared+' / '+total]);
 if(d.seconds!=null)cards.push([d.time_complete?'Active play':'Play since timer update',Math.floor(d.seconds/60)+':'+String(Math.floor(d.seconds%60)).padStart(2,'0')],['Pauses',d.pauses]);
 $('cards').replaceChildren();for(const [title,value] of cards){const box=document.createElement('div');box.className='card';const label=document.createElement('small'),n=document.createElement('strong');label.textContent=title;n.textContent=value;box.append(label,n);$('cards').append(box)}
-const canvas=$('map');if(canvas.width!==d.width||canvas.height!==d.height){canvas.width=d.width;canvas.height=d.height}const c=canvas.getContext('2d');c.clearRect(0,0,d.width,d.height);
-const cw=d.spacing||d.width/d.columns,ch=d.spacing||d.height/d.rows;
-for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r*d.columns+col],x=d.spacing?d.width/2+(col-Math.floor(d.columns/2))*cw:(col+.5)*cw,y=d.spacing?d.height/2+(r-Math.floor(d.rows/2))*ch:(r+.5)*ch;c.fillStyle=cell?`hsl(${120*cell.correct/cell.n} 60% 40%)`:'#293545';c.fillRect(x-cw/2,y-ch/2,Math.max(1,cw-2),Math.max(1,ch-2))}
-c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();
+drawMap(d);
 $('details').textContent=`Flagged: ${d.flagged} · Timing unknown: ${d.unknown} (retained) · Last saved: ${new Date(d.saved_at*1000).toLocaleTimeString()}`;
 }
-async function refresh(){try{const response=await fetch('/snapshot',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');draw(await response.json());$('connection').textContent='● LIVE · '+new Date().toLocaleTimeString();document.body.classList.remove('offline')}catch(e){$('connection').textContent='Disconnected · showing last saved view';document.body.classList.add('offline')}finally{setTimeout(refresh,pollMs)}}
+const MIN_CELL_PX=6;
+function drawMap(d){
+const canvas=$('map'),c=canvas.getContext('2d'),dpr=window.devicePixelRatio||1;
+let k=1,ox=0,oy=0,cssW=d.width,cssH=d.height;
+if(view==='heatmap'){cssW=innerWidth;cssH=innerHeight;k=Math.min(cssW/d.width,cssH/d.height);ox=(cssW-d.width*k)/2;oy=(cssH-d.height*k)/2}
+const bw=Math.round(cssW*dpr),bh=Math.round(cssH*dpr);
+if(canvas.width!==bw||canvas.height!==bh){canvas.width=bw;canvas.height=bh}
+c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,bw,bh);
+const cw=d.spacing||d.width/d.columns,ch=d.spacing||d.height/d.rows;
+if(view==='heatmap'&&cw*k<MIN_CELL_PX)return;
+c.setTransform(k*dpr,0,0,k*dpr,ox*dpr,oy*dpr);
+for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r*d.columns+col],x=d.spacing?d.width/2+(col-Math.floor(d.columns/2))*cw:(col+.5)*cw,y=d.spacing?d.height/2+(r-Math.floor(d.rows/2))*ch:(r+.5)*ch;c.fillStyle=cell?`hsl(${120*cell.correct/cell.n} 60% 40%)`:'#293545';c.fillRect(x-cw/2,y-ch/2,Math.max(1,cw-2),Math.max(1,ch-2))}
+c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();
+}
+window.addEventListener('resize',()=>{if(last&&view==='heatmap')drawMap(last)});
+let demoTick=0;
+function demoSnapshot(){demoTick++;const columns=9,rows=7,cx=4,cy=3,reach=1.2+((demoTick/3)%24)/24*4.2,cells={};let peripheralN=0,peripheralC=0;
+for(let r=0;r<rows;r++)for(let c=0;c<columns;c++){const dist=Math.hypot((c-cx)*.8,r-cy);if((c===cx&&r===cy)||dist>reach)continue;const n=3+Math.round((reach-dist)*2),rate=Math.max(.05,1-dist*.2),correct=Math.min(n,Math.round(n*rate));cells[r*columns+c]={n,correct,mean_ms:420};peripheralN+=n;peripheralC+=correct}
+const center=Math.max(2,Math.floor(peripheralN/2));
+return {demo:true,status:'measurement',player:'Demo',mode:'demo',exposure:200,width:1280,height:720,columns,rows,spacing:96,recorded:peripheralN+center,flagged:0,unknown:0,center:{n:center,correct:center-Math.floor(center/20),mean_ms:400},peripheral:{n:peripheralN,correct:peripheralC,mean_ms:430},cells,seconds:null,pauses:null,time_complete:true,saved_at:Date.now()/1000}}
+const statePill={paused:'⏸ PAUSED',complete:'✓ RUN FINISHED',no_peripheral_success:'✓ RUN FINISHED',practice_incomplete:'RUN ENDED'};
+function waitingText(){return last?'':'Waiting for game…'}
+async function refresh(){try{let data;if(demo)data=demoSnapshot();else{const endpoint=current?currentBase+'/snapshot?token='+encodeURIComponent(currentToken):'/snapshot';const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');data=await response.json()}
+draw(data);$('connection').textContent=(demo?'DEMO DATA':statePill[data.status]||'● LIVE')+' · '+new Date().toLocaleTimeString();document.body.classList.remove('offline');$('waiting').textContent=''}
+catch(e){$('connection').textContent=last?'Disconnected · showing last saved view':'Waiting for the game · reconnecting automatically';document.body.classList.add('offline');$('waiting').textContent=last?'Reconnecting…':'Waiting for game…'}finally{setTimeout(refresh,pollMs)}}
 $('names').onchange=()=>{if(last)draw(last)};
 $('copy').onclick=async()=>{const url=new URL(location.href);url.search='?stream=1'+($('names').checked?'&name=1':'');try{await navigator.clipboard.writeText(url.href);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url.href}};
 const formats={square:['Square',720,720],horizontal:['Horizontal banner',1280,360],vertical:['Vertical sidebar',360,1280],landscape:['Landscape 16:9',1280,720]};
 const widgets={heatmap:['Peripheral heatmap'],stats:['Mini stats']};
 for(const [key,[name]] of Object.entries(formats))$('format').append(new Option(name,key));
 $('format').value='square';$('refreshMs').value=pollMs;
-function widgetUrl(name){const url=new URL('/'+name,location.origin);url.searchParams.set('refresh',pollMs);return url.href}
+function widgetUrl(name,useDemo=false){const url=current?new URL(location.href):new URL('/'+name,location.origin);if(current){url.search='';url.hash='';url.searchParams.set('view',name)}url.searchParams.set('refresh',pollMs);if($('quiet').checked)url.searchParams.set('quiet','1');if(useDemo)url.searchParams.set('demo','1');return url.href}
+function renderPreview(){const [,w,h]=formats[$('format').value],box=$('previewBox'),frame=$('previewFrame'),scale=Math.min(1,520/w),src=widgetUrl($('previewWidget').value,$('demoPreview').checked);
+box.style.width=Math.round(w*scale)+'px';box.style.height=Math.round(h*scale)+'px';frame.style.width=w+'px';frame.style.height=h+'px';frame.style.transform=`scale(${scale})`;if(frame.getAttribute('src')!==src)frame.src=src}
 function renderLinks(){const [name,w,h]=formats[$('format').value];$('links').replaceChildren();
 for(const [key,[title]] of Object.entries(widgets)){const url=widgetUrl(key),row=document.createElement('div'),text=document.createElement('div'),label=document.createElement('strong'),size=document.createElement('small'),input=document.createElement('input'),copy=document.createElement('button'),preview=document.createElement('button');
-row.className='link';label.textContent=title;size.textContent=`OBS Browser Source ${w} × ${h} (${name})`;text.append(label,size);input.readOnly=true;input.value=url;input.setAttribute('aria-label',title+' URL');
+row.className='link';label.textContent=title;size.textContent=`${current?'Preview':'OBS Browser Source'} ${w} × ${h} (${name})`;text.append(label,size);input.readOnly=true;input.value=url;input.setAttribute('aria-label',title+' URL');
 copy.textContent='Copy';copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);copy.textContent='Copied'}catch(e){input.select()}};
-preview.textContent='Preview';preview.onclick=()=>window.open(url,'_blank',`popup,width=${w},height=${h}`);
-row.append(text,input,copy,preview);$('links').append(row)}}
-$('format').onchange=renderLinks;
+preview.textContent='Preview';preview.onclick=()=>{$('previewWidget').value=key;renderPreview();$('previewBox').scrollIntoView({block:'nearest'})};
+row.append(text,input,copy,preview);$('links').append(row)}
+renderPreview()}
+$('format').onchange=renderLinks;$('quiet').onchange=renderLinks;$('previewWidget').onchange=renderPreview;$('demoPreview').onchange=renderPreview;
 $('refreshMs').onchange=()=>{pollMs=clampMs($('refreshMs').value);$('refreshMs').value=pollMs;renderLinks()};
-$('fullscreen').onclick=()=>document.documentElement.requestFullscreen();if(view==='full')renderLinks();refresh();
+$('copyDemo').onclick=async()=>{const url=widgetUrl($('previewWidget').value,true);try{await navigator.clipboard.writeText(url);$('copiedDemo').textContent='Copied — for positioning only; replace it with the normal URL before going live.'}catch(e){$('copiedDemo').textContent=url}};
+$('fullscreen').onclick=()=>document.documentElement.requestFullscreen();
+if(current&&view==='full'){const nav=$('topnav'),add=(text,href,extra={})=>{const a=document.createElement('a');a.textContent=text;a.href=href;if(extra.current)a.setAttribute('aria-current','page');if(extra.cls)a.className=extra.cls;nav.append(a)};
+add('Results',resultsFile);add('Live','#',{current:true});if(streamTools)add('Stream setup','#setup');
+const flip=new URL(location.href);flip.searchParams.set('tools',streamTools?'0':'1');flip.hash='';add(streamTools?'Hide streaming tools':'Show streaming tools',flip.href,{cls:'quiet'})}
+else $('topnav').hidden=true;
+if(view==='full'&&streamTools)renderLinks();
+if(view!=='full')$('waiting').textContent=waitingText();
+refresh();
 </script></html>

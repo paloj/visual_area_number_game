@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from advanced_settings import DEFAULTS
 from game_core import measured_trials, question_answer, question_text
 from previous_runs import saved_runs
+from live_dashboard import write_current_view
+from player_settings import load_app_settings
 
 
 def compatibility(session):
@@ -35,11 +37,17 @@ def build_data(directory):
                     question=question_text(r),answer=question_answer(r),response=r.get('response'),
                     zero=r['a']==0 or r['b']==0,one=r['a']==1 or r['b']==1))
             except (KeyError,ValueError,TypeError,ZeroDivisionError):continue
+        cleared=None
+        if s.get('sampling')=='wall_break':
+            try:
+                from wall_break import board_state
+                cleared=len(board_state(s)[0])-1
+            except (KeyError,ValueError,TypeError,ZeroDivisionError):pass
         runs.append(dict(file=path.name,player=s.get('player','player'),date=s.get('created_at',''),
             mode=s.get('sampling','legacy'),status=s.get('status','unknown'),
             width=s.get('width',1),height=s.get('height',1),
             columns=s.get('columns',s.get('grid',9)),rows=s.get('rows',s.get('grid',9)),
-            spacing=s.get('spacing'),exposure=s.get('exposure_ms'),
+            spacing=s.get('spacing'),exposure=s.get('exposure_ms'),cleared=cleared,
             seconds=s.get('wall_active_play_seconds'),pauses=s.get('wall_pause_count'),
             group=compatibility(s),trials=rows))
     return runs
@@ -54,9 +62,15 @@ def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     data=json.dumps(runs,ensure_ascii=True,allow_nan=False).replace('<','\\u003c')
     template=Path(__file__).with_name('results_dashboard.html').read_text(encoding='utf-8')
     output.parent.mkdir(parents=True,exist_ok=True)
-    live_link=(f'<a href="{html.escape(live_url,quote=True)}">Open live streaming view</a>' if live_url else
-               'For live statistics, choose Live dashboard in the game’s pause menu.')
-    output.write_text(template.replace('__RUN_DATA__',data).replace('__LIVE_LINK__',live_link).replace('__SELECTED_RUN__',str(selected)).replace('__GENERATED__',datetime.now(timezone.utc).isoformat()),encoding='utf-8')
+    write_current_view(directory,output.parent,output.name)
+    prefs=json.dumps(load_app_settings(directory/'player_settings.json'))
+    live_link=(f'<a href="{html.escape(live_url,quote=True)}">Open run-specific streaming view</a>' if live_url else
+               'For run-specific OBS streaming URLs, choose Live dashboard / streaming in the game’s pause menu.')
+    # Run data goes in last so saved text can never be mistaken for a placeholder.
+    page=(template.replace('__LIVE_LINK__',live_link).replace('__HUB_PREFS__',prefs)
+          .replace('__SELECTED_RUN__',str(selected)).replace('__GENERATED__',datetime.now(timezone.utc).isoformat())
+          .replace('__RUN_DATA__',data))
+    output.write_text(page,encoding='utf-8')
     return output
 
 

@@ -88,6 +88,9 @@ class PauseMenu:
             self.action = action
 
     def open_live(self):
+        if not getattr(self.display,'live_features_enabled',True):
+            self.notice='Live views are off. Turn them on in Customize > Live.'
+            return
         try:
             save_session(self.path,self.session)
             url=start_live_dashboard(self.path)

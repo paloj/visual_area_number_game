@@ -5,7 +5,7 @@ from game_core import adaptive_layout, question_text, stimulus_sizes
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
 from wall_break import DIFFICULTIES, rule_summary
-from player_settings import load_preferences,save_preferences,ADVANCED_FIELDS
+from player_settings import load_preferences,save_preferences,load_app_settings,ADVANCED_FIELDS
 
 MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
 NEW_RUN_MODES = ('adaptive','whole_screen','wall_break')
@@ -48,6 +48,7 @@ class StartMenu:
         self.preferences_path=getattr(args,'preferences_path',None)
         remembered=load_preferences(self.preferences_path)
         self.key_bindings=remembered.get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
+        self.app_settings=load_app_settings(self.preferences_path)
         self.display.key_bindings=self.key_bindings
         self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
                            questions=str(args.questions), spacing=str(args.spacing))
@@ -270,14 +271,15 @@ class StartMenu:
 
     def open_advanced(self):
         from advanced_settings import AdvancedMenu
-        menu=AdvancedMenu(self.display,self.advanced,self.key_bindings)
+        menu=AdvancedMenu(self.display,self.advanced,self.key_bindings,self.app_settings)
         result=menu.show()
         self.cancelled=menu.closed
         if result is not None:
             self.advanced=result
             self.key_bindings=menu.key_bindings
+            self.app_settings=menu.app
             self.display.key_bindings=self.key_bindings
-            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings)
+            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings)
             self.display.configure(result)
             sizes=stimulus_sizes(self.display.font,self.advanced)
             self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)

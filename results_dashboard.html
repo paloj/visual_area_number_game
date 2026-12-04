@@ -1,23 +1,39 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Visual Area — Results</title>
 <style>
-:root{color-scheme:dark;font:16px system-ui;background:#0c121c;color:#e1e8f3}body{max-width:1400px;margin:auto;padding:32px}h1{font-size:32px}h2{font-size:22px}p,.muted{color:#a0b2c8}section{background:#152131;border:1px solid #304357;border-radius:12px;padding:22px;margin:20px 0}button,select,input{font:inherit;background:#20374a;color:inherit;border:1px solid #55738a;border-radius:6px;padding:8px}button{cursor:pointer}label{display:inline-block;margin:8px}.cards{display:flex;flex-wrap:wrap;gap:12px}.card{background:#203347;padding:16px;border-radius:8px;min-width:145px}.card strong{display:block;font-size:26px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid #304357}th{color:#9edfd4}.scroll{overflow:auto;max-height:420px}svg{width:100%;max-height:600px;background:#0c121c}.split{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:850px){.split{display:block}}small{color:#a0b2c8}
+:root{color-scheme:dark;font:16px system-ui;background:#0c121c;color:#e1e8f3}body{margin:0}main{max-width:1400px;margin:auto;padding:16px 32px 48px}h1{font-size:32px}h2{font-size:22px;margin-top:0}h3{font-size:18px}p,.muted{color:#a0b2c8}section{background:#152131;border:1px solid #304357;border-radius:12px;padding:22px;margin:20px 0}button,select,input{font:inherit;background:#20374a;color:inherit;border:1px solid #55738a;border-radius:6px;padding:8px}button{cursor:pointer}label{display:inline-block;margin:8px}.cards{display:flex;flex-wrap:wrap;gap:12px}.card{background:#203347;padding:16px;border-radius:8px;min-width:145px}.card strong{display:block;font-size:26px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid #304357}th{color:#9edfd4}.scroll{overflow:auto;max-height:420px}svg{width:100%;max-height:600px;background:#0c121c}.split{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:850px){.split{display:block}}small{color:#a0b2c8}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 32px;background:#0c121cf2;border-bottom:1px solid #304357}.brand{font-weight:700;color:#9edfd4}nav{display:flex;gap:6px;flex-wrap:wrap}nav a,.live-links a{display:inline-block;padding:9px 14px;border:1px solid transparent;border-radius:6px;text-decoration:none;color:#e1e8f3}.live-links a{border-color:#55738a}nav a:hover,.live-links a:hover{background:#20374a}nav a[aria-current]{background:#245d65;border-color:#3d8a8f}.controls{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}.controls label{margin:0}.pill{padding:6px 12px;border-radius:999px;background:#1b2c40;color:#a0b2c8;font-size:14px}a{color:#9edfd4}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #9edfd4;outline-offset:3px}
+.page{display:none}.page.active{display:block}.split.page.active{display:grid}@media(max-width:850px){.split.page.active{display:block}}
+body[data-level=simple] [data-min=detailed],body[data-level=simple] [data-min=research],body[data-level=detailed] [data-min=research]{display:none!important}body:not(.tools) [data-stream]{display:none!important}
+.live-links{display:flex;gap:8px;flex-wrap:wrap}
 </style>
-<h1>Visual Area · Results & analysis</h1>
-<p>__LIVE_LINK__</p>
-<p>Offline snapshot generated __GENERATED__. Reopen Results from the game to refresh. This file contains player names and results; review before sharing.</p>
-<section><h2>Run history</h2><p>Select one run to inspect it, or select compatible runs to combine them. Practice is excluded. Settings include exposure, geometry, operations, appearance and physical display notes.</p>
-<label>Player <select id="player"><option value="">All players</option></select></label>
-<button id="compatible">Select compatible runs</button><button id="clear">Clear selection</button>
-<div class="scroll"><table><thead><tr><th>Select</th><th>Player / date</th><th>Mode / status</th><th>Exposure</th><th>Measured</th><th>Peripheral</th><th>Active time / pauses</th><th>File</th></tr></thead><tbody id="history"></tbody></table></div></section>
-<section><h2>Selected results</h2><label><input id="quality" type="checkbox" checked> Exclude timing flagged trials</label><p id="notice"></p><div id="cards" class="cards"></div><p id="qualityNote"></p></section>
-<section><h2>Spatial accuracy</h2><p>Peripheral trials only. Grey = unmeasured; red = 0%, yellow = 50%, green = 100%. Hover a measured cell for counts. Cells show observations, without interpolation; small samples are uncertain.</p><div id="map"></div></section>
-<div class="split"><section><h2>Question difficulty</h2><label>Group by <select id="group"><option value="operation">Operation</option><option value="answer">Correct answer</option><option value="question">Exact question</option><option value="operand">Contains Z / 1</option></select></label><p>Peripheral trials, sorted easiest first. Operand groups overlap. Different positions and exposures can confound difficulty; these are descriptive comparisons.</p><div class="scroll" id="difficulty"></div></section>
+<header class="bar"><span class="brand">Visual Area</span>
+<nav aria-label="Dashboard navigation"><a href="#overview">Overview</a><a href="#runs">Runs</a><a href="#compare" data-min="detailed">Compare</a><a href="#live">Live</a><a href="#data">Data</a></nav>
+<div class="controls"><span id="pill" class="pill" role="status" title="This page is an offline snapshot. Live status is shown on the Live page."></span>
+<label>Detail <select id="level" aria-label="Detail level"><option value="simple">Simple</option><option value="detailed">Detailed</option><option value="research">Research</option></select></label>
+<label><input id="tools" type="checkbox"> Streaming tools</label></div></header>
+<main>
+<section class="page" data-page="overview"><h2 id="overviewTitle">Overview</h2><p id="notice"></p><div id="cards" class="cards"></div><p id="qualityNote" data-min="detailed"></p>
+<p data-min="detailed"><label><input id="quality" type="checkbox" checked> Exclude timing flagged trials</label></p></section>
+<section class="page" data-page="overview"><h2>Spatial accuracy</h2><p>Peripheral trials only. Grey = unmeasured; red = 0%, yellow = 50%, green = 100%. Hover a measured cell for counts. Cells show observations, without interpolation; small samples are uncertain.</p><div id="map"></div></section>
+<div class="split page" data-page="overview" data-min="detailed"><section><h2>Question difficulty</h2><label>Group by <select id="group"><option value="operation">Operation</option><option value="answer">Correct answer</option><option value="question">Exact question</option><option value="operand">Contains Z / 1</option></select></label><p>Peripheral trials, sorted easiest first. Operand groups overlap. Different positions and exposures can confound difficulty; these are descriptive comparisons.</p><div class="scroll" id="difficulty"></div></section>
 <section><h2>Response time & answer sequences</h2><div id="response"></div><p>Response times use correct answers only and retain the game's recorded time origin. Repeats refer to consecutive expected answers within each run and trial stream, before the timing filter. Balanced pools still allow natural streaks.</p><div id="repeats"></div></section></div>
-<section><h2>Comparison by run</h2><p>All selected runs can be compared here even when their settings differ. Aggregate statistics and the heatmap require matching settings.</p><div class="scroll" id="comparison"></div></section>
+<section class="page" data-page="runs"><h2>Run history</h2><p>Select one run to inspect it, or select compatible runs to combine them. Practice is excluded. Your selection is shown on Overview.</p>
+<label>Player <select id="player"><option value="">All players</option></select></label>
+<button id="compatible">Select compatible runs</button><button id="clear">Clear selection</button> <a href="#overview">View selected results →</a>
+<div class="scroll"><table><thead><tr><th>Select</th><th>Run</th><th>Status</th><th>Exposure</th><th>Measured</th><th>Peripheral</th><th>Active time / pauses</th><th data-min="detailed">File</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section class="page" data-page="compare"><h2>Comparison by run</h2><p>All selected runs can be compared here even when their settings differ. Aggregate statistics and the heatmap require matching settings. Choose runs on the Runs page.</p><div class="scroll" id="comparison"></div></section>
+<section class="page" data-page="live"><h2>Live</h2><p>Watch your current game in a browser. These views follow whichever run is playing, and wait if the game has not started yet, so you can open one first and leave it open.</p>
+<div class="live-links"><a data-live="">Live dashboard</a><a data-live="heatmap">Live heatmap</a><a data-live="stats">Live stats</a></div>
+<p id="liveState"></p><p>The live views work on this computer only. This page is an offline snapshot, not live data. The switches above change this page; Customize &gt; Live in the game controls what starts with the game.</p>
+<div data-stream><h3>Streaming</h3><p>Set up an OBS Browser Source once with a preview and demo data. The same address follows every new game.</p><div class="live-links"><a data-live="" data-hash="setup">Open stream setup</a></div><p>__LIVE_LINK__</p></div></section>
+<section class="page" data-page="data"><h2>About the data</h2><p>Practice is excluded. Timing-flagged trials are excluded by default; unknown timing is retained but is not proof of reliable presentation. Small samples are uncertain, and unmeasured locations are not estimates.</p><p>Compare runs with care: exposure, settings, position and sampling can affect results. Combined analysis requires compatible settings. Wall Break results use a visible board and should not be compared directly with hidden-grid runs. This report contains player names and results; review it before sharing.</p><p>Your results are the saved JSON files in the saves folder. They are never modified by this report.</p></section>
+<section class="page" data-page="data" data-min="research"><h2>Selected run settings</h2><p>Setup and timing details for the runs selected on the Runs page.</p><div class="scroll" id="settings"></div></section>
+</main>
 <script>
 'use strict';
 const runs=__RUN_DATA__,selected=new Set(runs.length?[__SELECTED_RUN__]:[]),$=id=>document.getElementById(id);
+const hubPrefs=__HUB_PREFS__,generated='__GENERATED__';
 const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 const fmt=(x,d=1)=>x==null?'—':Number(x).toFixed(d);
@@ -25,20 +41,50 @@ const acc=a=>a.length?100*a.filter(r=>r.correct).length/a.length:null;
 const numeric=a=>a.filter(x=>typeof x==='number'&&Number.isFinite(x));
 const quant=(a,p)=>{a=[...a].sort((a,b)=>a-b);return a.length?a[Math.floor((a.length-1)*p)]:null};
 const clean=a=>$('quality').checked?a.filter(r=>r.reliable!==false):a;
+const fmtTime=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const modeNames={wall_break:'Wall Break',adaptive:'Adaptive',whole_screen:'Whole screen',uniform:'Uniform',legacy:'Legacy'};
+const modeName=m=>modeNames[m]||m;
+function runLabel(r){const d=new Date(r.date),when=isNaN(d)?r.date:d.toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});return `${when} · ${modeName(r.mode)}${r.exposure==null?'':' · '+fmt(r.exposure,0)+' ms'}`}
 function table(headers,rows){return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+const levels=['simple','detailed','research'],pages=['overview','runs','compare','live','data'];
+const storeKey='vaHub:'+JSON.stringify(hubPrefs);
+const ui={level:levels.includes(hubPrefs.detail_level)?hubPrefs.detail_level:'detailed',tools:hubPrefs.streaming_tools===true};
+try{const saved=JSON.parse(localStorage.getItem(storeKey)||'{}');if(levels.includes(saved.level))ui.level=saved.level;if(typeof saved.tools==='boolean')ui.tools=saved.tools}catch(e){}
+function route(){let page=location.hash.slice(1);if(!pages.includes(page)||(page==='compare'&&ui.level==='simple'))page='overview';
+for(const el of document.querySelectorAll('.page'))el.classList.toggle('active',el.dataset.page===page);
+for(const a of document.querySelectorAll('nav a')){if(a.getAttribute('href')==='#'+page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}}
+function applyUi(){document.body.dataset.level=ui.level;document.body.classList.toggle('tools',ui.tools);$('level').value=ui.level;$('tools').checked=ui.tools;
+try{localStorage.setItem(storeKey,JSON.stringify(ui))}catch(e){}
+for(const a of document.querySelectorAll('a[data-live]')){const q=new URLSearchParams();if(a.dataset.live)q.set('view',a.dataset.live);q.set('tools',ui.tools?'1':'0');const s=q.toString();a.href='live_current.html?'+s+(a.dataset.hash?'#'+a.dataset.hash:'')}
+route()}
+const liveOn=hubPrefs.live_features==='on'||(hubPrefs.live_features!=='off'&&(hubPrefs.detail_level!=='research'||hubPrefs.streaming_tools===true));
+$('liveState').textContent=liveOn?'Live features: '+(hubPrefs.live_features==='on'?'On':'Auto')+' — the game makes live views available when a run starts.':'Live features are off in the game, so no live view starts with it. Turn them on in Customize > Live.';
+{const d=new Date(generated);$('pill').textContent='Results snapshot · '+(isNaN(d)?generated:d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'}))}
+$('level').onchange=()=>{ui.level=$('level').value;applyUi()};$('tools').onchange=()=>{ui.tools=$('tools').checked;applyUi()};
+window.addEventListener('hashchange',route);
 for(const p of [...new Set(runs.map(r=>r.player))]){let o=document.createElement('option');o.value=p;o.textContent=p;$('player').append(o)}
-function history(){ $('history').innerHTML=runs.map((r,i)=>$('player').value&&r.player!==$('player').value?'':`<tr><td><input aria-label="Select ${esc(r.file)}" type="checkbox" data-index="${i}" ${selected.has(i)?'checked':''}></td><td>${esc(r.player)}<br>${esc(r.date)}</td><td>${esc(r.mode)} / ${esc(r.status)}</td><td>${fmt(r.exposure)} ms</td><td>${r.trials.length}</td><td>${fmt(acc(clean(r.trials).filter(t=>t.kind==='peripheral')))}%</td><td>${fmt(r.seconds==null?null:r.seconds/60)} min / ${esc(r.pauses)}</td><td>${esc(r.file)}</td></tr>`).join('');}
+function history(){ $('history').innerHTML=runs.map((r,i)=>$('player').value&&r.player!==$('player').value?'':`<tr><td><input aria-label="Select ${esc(runLabel(r))}" type="checkbox" data-index="${i}" ${selected.has(i)?'checked':''}></td><td>${esc(runLabel(r))}<br><small>${esc(r.player)}</small></td><td>${esc(r.status)}</td><td>${fmt(r.exposure)} ms</td><td>${r.trials.length}</td><td>${fmt(acc(clean(r.trials).filter(t=>t.kind==='peripheral')))}%</td><td>${fmt(r.seconds==null?null:r.seconds/60)} min / ${esc(r.pauses)}</td><td data-min="detailed">${esc(r.file)}</td></tr>`).join('');}
+function bestClear(run){const times=runs.filter(r=>r.mode==='wall_break'&&r.status==='complete'&&r.player===run.player&&r.group===run.group&&r.seconds>0).map(r=>r.seconds);return times.length?Math.min(...times):null}
 function render(){history();const chosen=[...selected].map(i=>runs[i]);
-$('comparison').innerHTML=table(['Run','Trials','Center %','Peripheral %','Correct peripheral mean ms','Flagged'],chosen.map(r=>{const t=clean(r.trials),p=t.filter(x=>x.kind==='peripheral');return [r.file,t.length,fmt(acc(t.filter(x=>x.kind==='center'))),fmt(acc(p)),fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt)))),r.trials.filter(x=>x.reliable===false).length]}));
+$('comparison').innerHTML=table(['Run','Trials','Center %','Peripheral %','Correct peripheral mean ms','Flagged'],chosen.map(r=>{const t=clean(r.trials),p=t.filter(x=>x.kind==='peripheral');return [runLabel(r)+' · '+r.player,t.length,fmt(acc(t.filter(x=>x.kind==='center'))),fmt(acc(p)),fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt)))),r.trials.filter(x=>x.reliable===false).length]}));
+$('settings').innerHTML=chosen.length?table(['Run','Mode','Requested exposure','Mean recorded exposure','Grid','Spacing','Flagged','Unknown timing','File'],chosen.map(r=>[runLabel(r)+' · '+r.player,modeName(r.mode),r.exposure==null?'—':fmt(r.exposure)+' ms',fmt(avg(numeric(r.trials.map(t=>t.exposure))))+' ms',r.columns+' × '+r.rows,r.spacing??'—',r.trials.filter(t=>t.reliable===false).length,r.trials.filter(t=>t.reliable==null).length,r.file])):'<p>Select runs on the Runs page.</p>';
 for(const id of ['cards','map','difficulty','response','repeats','qualityNote'])$(id).innerHTML='';
-if(!chosen.length){$('notice').textContent='Select a saved run to begin.';return}
-if(new Set(chosen.map(r=>r.group)).size>1){$('notice').textContent='Settings differ. Review the comparison below, or select compatible runs to enable combined analysis.';return}
+$('overviewTitle').textContent='Overview';
+if(!runs.length){$('notice').textContent='No saved runs yet. Play a run, then reopen Results from the game.';return}
+if(!chosen.length){$('notice').textContent='Select a saved run on the Runs page to begin.';return}
+const players=[...new Set(chosen.map(r=>r.player))],wall=chosen.every(r=>r.mode==='wall_break');
+$('overviewTitle').textContent=(wall?'Wall Break':chosen.every(r=>r.mode===chosen[0].mode)?modeName(chosen[0].mode):'Mixed modes')+' · '+players.join(', ')+(chosen.length>1?` · ${chosen.length} runs`:'');
+if(new Set(chosen.map(r=>r.group)).size>1){$('notice').textContent='Settings differ. Review the Compare page, or select compatible runs to enable combined analysis.';return}
 const seen=new Set(),raw=[];let duplicates=0;for(const r of chosen)for(const t of r.trials){if(seen.has(t.id)){duplicates++;continue}seen.add(t.id);raw.push(t)}
 const trials=clean(raw),p=trials.filter(t=>t.kind==='peripheral'),center=trials.filter(t=>t.kind==='center');
 $('notice').textContent=`${chosen.length} run(s), ${duplicates} identical inherited trial(s) removed. Combined accuracy is weighted by trial count; heavily sampled locations contribute more.`;
 const cells=new Map();for(const t of p){if(!cells.has(t.cell))cells.set(t.cell,[]);cells.get(t.cell).push(t)}
 const base=chosen[0],total=base.columns*base.rows-1;
-$('cards').innerHTML=[['Measured answers',trials.length],['Center accuracy',fmt(acc(center))+'%'],['Peripheral accuracy',fmt(acc(p))+'%'],['Locations tested',cells.size+' / '+total],['Coverage',fmt(100*cells.size/total)+'%'],['Correct peripheral mean',fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt))))+' ms']].map(([k,v])=>`<div class="card"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('');
+let cards;
+if(wall){const best=bestClear(base),secs=chosen.some(r=>r.seconds!=null)?chosen.reduce((s,r)=>s+(r.seconds||0),0):null;
+cards=[['Squares cleared',Math.max(...chosen.map(r=>r.cleared??0))+' / '+total],['Active play',secs==null?'—':fmtTime(secs)],['Pauses',chosen.reduce((s,r)=>s+(r.pauses||0),0)],['Best clear time',best==null?'—':fmtTime(best)],['Peripheral accuracy',fmt(acc(p))+'%'],['Measured answers',trials.length]]}
+else cards=[['Measured answers',trials.length],['Center accuracy',fmt(acc(center))+'%'],['Peripheral accuracy',fmt(acc(p))+'%'],['Locations tested',cells.size+' / '+total],['Coverage',fmt(100*cells.size/total)+'%'],['Correct peripheral mean',fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt))))+' ms']];
+$('cards').innerHTML=cards.map(([k,v])=>`<div class="card"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('');
 $('qualityNote').textContent=`Timing flagged: ${raw.filter(t=>t.reliable===false).length}; timing unknown: ${raw.filter(t=>t.reliable==null).length} (retained). Actual recorded exposure mean: ${fmt(avg(numeric(trials.map(t=>t.exposure))))} ms. Unknown timing is not evidence of reliable presentation.`;
 let svg=`<svg role="img" aria-label="Measured peripheral accuracy heatmap" viewBox="0 0 ${base.width} ${base.height}">`;
 const cw=base.spacing||base.width/base.columns,ch=base.spacing||base.height/base.rows;
@@ -53,5 +99,5 @@ $('repeats').innerHTML=table(['Stream','Repeated answers','Adjacent pairs','Repe
 }
 $('history').addEventListener('change',e=>{if(e.target.dataset.index===undefined)return;const i=+e.target.dataset.index;e.target.checked?selected.add(i):selected.delete(i);render()});
 $('player').onchange=history;$('quality').onchange=render;$('group').onchange=render;
-$('clear').onclick=()=>{selected.clear();render()};$('compatible').onclick=()=>{const anchor=runs[[...selected][0]??0];selected.clear();runs.forEach((r,i)=>{if(anchor&&r.group===anchor.group&&r.player===anchor.player)selected.add(i)});render()};render();
+$('clear').onclick=()=>{selected.clear();render()};$('compatible').onclick=()=>{const anchor=runs[[...selected][0]??0];selected.clear();runs.forEach((r,i)=>{if(anchor&&r.group===anchor.group&&r.player===anchor.player)selected.add(i)});render()};applyUi();render();
 </script></html>

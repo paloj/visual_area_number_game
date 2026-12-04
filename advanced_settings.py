@@ -71,20 +71,64 @@ def key_label(bindings,action):
     return bindings[action].upper()
 
 
+# Local application preferences. They never change a test and are not saved in sessions.
+APP_DEFAULTS=dict(live_features='auto',streaming_tools=False,detail_level='detailed')
+LIVE_FEATURE_CHOICES=('auto','on','off')
+DETAIL_LEVELS=('simple','detailed','research')
+
+
+def validate_app_settings(values):
+    values=values if isinstance(values,dict) else {}
+    result=dict(APP_DEFAULTS)
+    if values.get('live_features') in LIVE_FEATURE_CHOICES:result['live_features']=values['live_features']
+    if isinstance(values.get('streaming_tools'),bool):result['streaming_tools']=values['streaming_tools']
+    if values.get('detail_level') in DETAIL_LEVELS:result['detail_level']=values['detail_level']
+    return result
+
+
+def live_features_active(app):
+    """Auto follows the Detail level: Research avoids background processes unless streaming tools are on."""
+    app=validate_app_settings(app)
+    if app['live_features']=='auto':
+        return app['detail_level']!='research' or app['streaming_tools']
+    return app['live_features']=='on'
+
+
+def live_features_status(app):
+    app=validate_app_settings(app)
+    if live_features_active(app):
+        return f'Live views: {app["live_features"].title()} – ready'
+    if app['live_features']=='auto':
+        return 'Live views: Auto – off at Research level (change in Customize > Live)'
+    return 'Live views: Off (change in Customize > Live)'
+
+
 def rgb(color):
     return tuple(int(color[i:i+2],16) for i in (1,3,5))
 
 
 class AdvancedMenu:
-    def __init__(self,display,settings,key_bindings=None):
+    def __init__(self,display,settings,key_bindings=None,app_settings=None):
         self.display=display;self.values={k:str(v) for k,v in {**DEFAULTS,**settings}.items()}
         self.key_bindings=dict(DEFAULT_KEY_BINDINGS if key_bindings is None else key_bindings)
+        self.app=validate_app_settings(app_settings)
         self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={};self.tab='Appearance'
 
-    tabs = ('Appearance','Timing','Questions','Display','Controls')
+    tabs = ('Appearance','Timing','Questions','Display','Controls','Live')
     tab_fields = {'Appearance': FIELDS[4:10], 'Timing': FIELDS[:4],
-                  'Questions': [], 'Display': FIELDS[10:], 'Controls': []}
+                  'Questions': [], 'Display': FIELDS[10:], 'Controls': [], 'Live': []}
+    app_rows = (('live_features','Live features',LIVE_FEATURE_CHOICES,
+                 'Auto is on, except at Research level. Off starts nothing in the background.'),
+                ('streaming_tools','Streaming tools',(False,True),
+                 'Shows stream setup in the browser Live page. Off keeps it uncluttered.'),
+                ('detail_level','Detail level',DETAIL_LEVELS,
+                 'How much analysis the results page opens with. Changeable there too.'))
+
+    def cycle_app(self,key):
+        for name,_,choices,_ in self.app_rows:
+            if name==key:
+                self.app[key]=choices[(choices.index(self.app[key])+1)%len(choices)]
 
     def select_tab(self,tab):
         self.tab=tab
@@ -102,9 +146,9 @@ class AdvancedMenu:
         label('Saved for new runs. Continued runs keep their original test settings.',left,top+36,(160,178,200))
         self.buttons={};self.boxes={}
         for i,tab in enumerate(self.tabs):
-            box=pg.Rect(left+i*180,top+78,170,42);self.buttons['tab:'+tab]=box
+            box=pg.Rect(left+i*150,top+78,144,42);self.buttons['tab:'+tab]=box
             pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=6)
-            label(tab,box.x+12,box.y+10)
+            label(tab,box.x+10,box.y+10)
         for i,(key,title) in enumerate(self.tab_fields[self.tab]):
             x=left+(i%2)*460;y=top+155+(i//2)*85
             label(title,x,y)
@@ -135,6 +179,14 @@ class AdvancedMenu:
                 d.screen.blit(surface,surface.get_rect(center=preview.center))
                 label('Question / crack preview',left+270,top+440,(160,178,200))
             except ValueError:pass
+        if self.tab=='Live':
+            label('Let a browser follow your current game, even if it was opened first.',left,top+140,(160,178,200))
+            for i,(key,title,choices,help_text) in enumerate(self.app_rows):
+                box=pg.Rect(left,top+185+i*95,440,42);self.buttons['app:'+key]=box
+                pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
+                value=self.app[key];shown=('On' if value else 'Off') if isinstance(value,bool) else str(value).title()
+                label(f'{title}: {shown}   (click or {title[0]} to change)',box.x+12,box.y+10)
+                label(help_text,left,box.y+48,(160,178,200))
         label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+510,(255,160,140) if self.error else (160,178,200))
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
             box=pg.Rect(left+i*305,top+550,285,40);self.buttons[key]=box
@@ -157,6 +209,7 @@ class AdvancedMenu:
                     elif key.startswith('op:'):
                         op=key[3:];current=self.values['operations']
                         self.values['operations']=current.replace(op,'') if op in current else current+op
+                    elif key.startswith('app:'):self.cycle_app(key[4:])
                     elif key=='apply':self.apply()
                     elif key=='back':self.back=True
                     elif key=='keys':self.open_key_mappings()
@@ -167,6 +220,8 @@ class AdvancedMenu:
             elif event.key==pg.K_TAB and getattr(event,'mod',0)&pg.KMOD_CTRL:
                 self.select_tab(self.tabs[(self.tabs.index(self.tab)+1)%len(self.tabs)])
             elif event.key==pg.K_k:self.open_key_mappings()
+            elif self.tab=='Live' and event.key in (pg.K_l,pg.K_s,pg.K_d):
+                self.cycle_app({pg.K_l:'live_features',pg.K_s:'streaming_tools',pg.K_d:'detail_level'}[event.key])
             elif self.active is None:return
             elif event.key==pg.K_TAB:
                 keys=[k for k,_ in self.tab_fields[self.tab]];step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1

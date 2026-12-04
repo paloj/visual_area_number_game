@@ -357,6 +357,23 @@ class DisplayTests(unittest.TestCase):
         menu.handle(pg.event.Event(pg.QUIT))
         self.assertTrue(menu.cancelled)
 
+    def test_customize_live_tab_cycles_settings_and_defaults_are_unchanged(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS
+        pg=self.display.pg
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
+        self.assertEqual(menu.app['live_features'],'auto')
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['tab:Live'].center));menu.draw()
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['app:live_features'].center))
+        self.assertEqual(menu.app['live_features'],'on')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_l))
+        self.assertEqual(menu.app['live_features'],'off')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_d))
+        self.assertEqual(menu.app['detail_level'],'research')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_s))
+        self.assertTrue(menu.app['streaming_tools'])
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertNotIn('live_features',menu.result)
+
     def test_customize_tabs_and_operation_selection(self):
         from advanced_settings import AdvancedMenu,DEFAULTS
         pg=self.display.pg

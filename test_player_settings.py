@@ -34,6 +34,26 @@ class PlayerSettingsTests(unittest.TestCase):
             self.assertEqual(load_preferences(path)['viewing_distance_cm'],'')
             self.assertEqual(load_preferences(path)['name'],'Another player')
 
+    def test_app_preferences_default_validate_and_survive_other_saves(self):
+        from player_settings import load_app_settings
+        from advanced_settings import live_features_active,live_features_status
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            self.assertEqual(load_app_settings(path),dict(live_features='auto',streaming_tools=False,detail_level='detailed'))
+            save_preferences(path,'Janne',DEFAULTS,None,dict(live_features='off',streaming_tools=True,detail_level='research'))
+            save_preferences(path,'Janne',DEFAULTS)
+            saved=load_app_settings(path)
+            self.assertEqual((saved['live_features'],saved['streaming_tools'],saved['detail_level']),('off',True,'research'))
+            path.write_text(json.dumps(dict(live_features='sometimes',streaming_tools='yes',detail_level=3)))
+            self.assertEqual(load_app_settings(path)['live_features'],'auto')
+            self.assertFalse(load_app_settings(path)['streaming_tools'])
+        self.assertTrue(live_features_active(dict(live_features='auto',detail_level='detailed')))
+        self.assertFalse(live_features_active(dict(live_features='auto',detail_level='research')))
+        self.assertTrue(live_features_active(dict(live_features='auto',detail_level='research',streaming_tools=True)))
+        self.assertFalse(live_features_active(dict(live_features='off',streaming_tools=True)))
+        self.assertTrue(live_features_active(dict(live_features='on',detail_level='research')))
+        self.assertIn('Customize',live_features_status(dict(live_features='off')))
+
     def test_missing_or_corrupt_preferences_do_not_prevent_launch(self):
         with TemporaryDirectory() as directory:
             path=Path(directory)/'player_settings.json'

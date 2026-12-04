@@ -8,6 +8,33 @@ from results_analysis import compatibility, write_dashboard, build_data
 import json
 
 class ArithmeticTests(unittest.TestCase):
+    def test_report_creates_a_reusable_current_game_view(self):
+        with tempfile.TemporaryDirectory() as d:
+            report=write_dashboard(d).read_text(encoding='utf-8')
+            live=Path(d,'live_current.html').read_text(encoding='utf-8')
+            for page in ('overview','runs','compare','live','data'):
+                self.assertIn(f'data-page="{page}"',report)
+            self.assertIn('data-live="heatmap"',report)
+            self.assertNotIn('__HUB_PREFS__',report)
+            self.assertIn('"detail_level": "detailed"',report)
+            self.assertNotIn('__CURRENT_TOKEN__',live)
+            self.assertIn('http://127.0.0.1:',live)
+            self.assertIn("resultsFile='results_analysis.html'",live)
+
+    def test_hub_carries_saved_app_preferences_and_wall_break_progress(self):
+        from player_settings import save_preferences
+        from advanced_settings import DEFAULTS
+        with tempfile.TemporaryDirectory() as d:
+            save_preferences(Path(d)/'player_settings.json','Anna',DEFAULTS,None,
+                             dict(live_features='off',streaming_tools=True,detail_level='research'))
+            Path(d,'run.json').write_text(json.dumps(dict(schema_version=1,seed=1,created_at='today',player='Anna',
+                schedule=[],width=800,height=600,grid=9,sampling='wall_break',trials=[])),encoding='utf-8')
+            self.assertIn('cleared',build_data(d)[0])
+            report=write_dashboard(Path(d),Path(d)/'custom.html').read_text(encoding='utf-8')
+            self.assertIn('"live_features": "off"',report)
+            self.assertIn('"detail_level": "research"',report)
+            self.assertIn("resultsFile='custom.html'",Path(d,'live_current.html').read_text(encoding='utf-8'))
+
     def test_dashboard_selects_requested_run_instead_of_latest(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d, patch('results_analysis.build_data',return_value=[

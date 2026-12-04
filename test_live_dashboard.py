@@ -1,15 +1,58 @@
 import json
+import socket
 import threading
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
+from unittest.mock import patch
 
+import live_dashboard
 from live_dashboard import make_server
 
 
 class LiveDashboardRouteTests(unittest.TestCase):
+    def test_current_endpoint_restarts_for_a_different_run(self):
+        with TemporaryDirectory() as folder:
+            directory = Path(folder)
+            first = directory / 'first.json'
+            second = directory / 'second.json'
+            for path, player in ((first, 'First'), (second, 'Second')):
+                path.write_text(json.dumps(dict(trials=[], width=800, height=600, player=player)), encoding='utf-8')
+            token = live_dashboard.current_token(directory)
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1', 0))
+                port = sock.getsockname()[1]
+            with patch.object(live_dashboard, 'CURRENT_PORT', port):
+                for path, player in ((first, 'First'), (second, 'Second')):
+                    worker = live_dashboard.start_current_dashboard(path)
+                    try:
+                        with urlopen(f'http://127.0.0.1:{port}/snapshot?token={token}') as response:
+                            self.assertEqual(json.load(response)['player'], player)
+                    finally:
+                        worker.terminate()
+                        worker.join(timeout=5)
+
+    def test_current_game_endpoint_requires_the_local_view_token(self):
+        with TemporaryDirectory() as folder:
+            session = Path(folder) / 'session.json'
+            session.write_text(json.dumps(dict(trials=[], width=1280, height=720)), encoding='utf-8')
+            server = make_server(session, token='test-token')
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                base = f'http://127.0.0.1:{server.server_address[1]}'
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(f'{base}/snapshot')
+                self.assertEqual(denied.exception.code, 403)
+                request = Request(f'{base}/snapshot?token=test-token', headers={'Origin': 'null'})
+                with urlopen(request) as response:
+                    self.assertEqual(json.load(response)['recorded'], 0)
+                    self.assertEqual(response.headers['Access-Control-Allow-Origin'], '*')
+            finally:
+                server.shutdown()
+                server.server_close()
+
     def test_widget_routes_serve_the_dashboard_page(self):
         with TemporaryDirectory() as folder:
             session = Path(folder) / 'session.json'
@@ -29,6 +72,28 @@ class LiveDashboardRouteTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_restore_reuses_the_port_after_the_game_restarts(self):
+        with TemporaryDirectory() as folder:
+            session = Path(folder) / 'run.json'
+            session.write_text(json.dumps(dict(trials=[], width=1280, height=720)), encoding='utf-8')
+            self.assertIsNone(live_dashboard.restore_live_dashboard(session))
+            url = live_dashboard.start_live_dashboard(session)
+            key = str(session.resolve())
+            try:
+                # Simulate the game quitting: the daemon server process goes away.
+                process = live_dashboard._workers.pop(key)[0]
+                process.terminate()
+                process.join(timeout=5)
+                restored = live_dashboard.restore_live_dashboard(session)
+                self.assertEqual(restored, url)
+                with urlopen(restored) as response:
+                    self.assertEqual(response.status, 200)
+            finally:
+                worker = live_dashboard._workers.pop(key, None)
+                if worker:
+                    worker[0].terminate()
+                    worker[0].join(timeout=5)
 
 
 if __name__ == '__main__':

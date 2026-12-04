@@ -627,4 +627,50 @@ comparisons are descriptive: position, exposure and sampling can affect the resu
 Sequence statistics describe each selected run separately, including inherited history.
 The portable HTML includes player names and results; review it before sharing.
 
+#### The results hub
+
+The page opens as a hub with a top bar: **Overview · Runs · Compare · Live · Data**.
+Two switches in the bar control how much you see:
+
+- **Detail**: *Simple* shows cards and the heatmap; *Detailed* (default) adds
+  comparisons, question difficulty, response times and timing notes; *Research* also
+  lists each selected run's setup and timing counts on the Data page.
+- **Streaming tools**: off by default. When on, the Live page offers stream setup.
+
+Wall Break runs get a game-style overview (squares cleared, active time, pauses, best
+clear time). Hidden-grid and visible-board results should not be compared directly.
+The defaults for both switches come from **Customize > Live** in the game; the bar
+changes only the page you are viewing.
+
+#### Live views and streaming
+
+The accompanying `live_current.html` follows the current run rather than the
+selected saved result. Open it (or its heatmap or stats view) before a game starts
+and leave it open: it waits and reconnects automatically when a run starts,
+including a new run. These local views need the game to use the same saves folder
+and update as answers are saved. They show the last data as disconnected when the
+game stops.
+
+**Customize > Live** sets whether the game starts the local live endpoint:
+
+- **Auto** (default): on, except at Research level unless streaming tools are on.
+- **On**: always starts with the game.
+- **Off**: nothing runs in the background.
+
+The summary screen before each run shows the current status. Only one current-game
+endpoint can use port 47184 at a time; the summary says if it is unavailable.
+
+With streaming tools on, the live page has a **Stream setup** section: choose a
+format, preview the overlay on a transparency checkerboard (with demo data), and copy
+a URL for an OBS Browser Source at the size shown. Copied URLs always use real data;
+**Copy positioning URL** uses demo data so you can place the source without playing.
+Overlays never show the player name and have a transparent background.
+
+The current-game view and the `.live-token` in the saves folder contain a local
+access token; do not share them. The results report itself remains a static
+snapshot and can be copied separately, but its local live links then need the
+accompanying view. For OBS URLs tied to a particular run, use **Live dashboard /
+streaming** in the game's pause menu; those URLs require that run's server to be
+available.
+
 Command-line alternative: `python results_analysis.py saves`.

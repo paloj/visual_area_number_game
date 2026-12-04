@@ -1,8 +1,12 @@
 import unittest
+import json
+import socket
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.error import URLError
+from urllib.request import urlopen
 from game_core import ReturnToMenu,load_session
 from pause_menu import pause_session
 from visual_game import run
@@ -11,6 +15,50 @@ from wall_break import board_state
 
 
 class MainMenuTests(unittest.TestCase):
+    def test_current_live_server_starts_with_run_and_stops_on_return_to_menu(self):
+        from live_dashboard import current_token
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port=sock.getsockname()[1]
+        with TemporaryDirectory() as directory:
+            class IntroExit(FakeDisplay):
+                def message(self,lines):
+                    token=current_token(directory)
+                    with urlopen(f'http://127.0.0.1:{port}/snapshot?token={token}') as response:
+                        self_player=json.load(response)['player']
+                    if self_player!='Live test':raise AssertionError(self_player)
+                    raise ReturnToMenu
+            with patch('live_dashboard.CURRENT_PORT',port),patch('visual_game.Display',IntroExit), \
+                 patch('builtins.print'),patch('start_menu.StartMenu.show',return_value=None):
+                args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Live test',timeout=5,
+                    output=directory,sampling='adaptive',spacing=32,questions=40,skip_practice=True,exposure_ms=250,no_menu=True)
+                run(args)
+            with self.assertRaises(URLError):
+                urlopen(f'http://127.0.0.1:{port}/snapshot',timeout=2)
+
+    def test_live_off_starts_no_server_and_summary_shows_the_status(self):
+        from player_settings import save_preferences
+        from advanced_settings import DEFAULTS
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port=sock.getsockname()[1]
+        with TemporaryDirectory() as directory:
+            save_preferences(Path(directory)/'player_settings.json','Quiet',DEFAULTS,None,dict(live_features='off'))
+            shown=[]
+            class IntroExit(FakeDisplay):
+                def message(self,lines):
+                    shown.extend(lines)
+                    with self_test.assertRaises(URLError):
+                        urlopen(f'http://127.0.0.1:{port}/snapshot',timeout=2)
+                    raise ReturnToMenu
+            self_test=self
+            with patch('live_dashboard.CURRENT_PORT',port),patch('visual_game.Display',IntroExit), \
+                 patch('builtins.print'),patch('start_menu.StartMenu.show',return_value=None):
+                args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Quiet',timeout=5,
+                    output=directory,sampling='adaptive',spacing=32,questions=40,skip_practice=True,exposure_ms=250,no_menu=True)
+                run(args)
+            self.assertTrue(any(line.startswith('Live views: Off') for line in shown))
+
     def test_intro_screen_returns_to_menu_before_any_answers(self):
         class IntroExit(FakeDisplay):
             def message(self,lines):

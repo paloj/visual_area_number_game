@@ -2,9 +2,17 @@
 import json
 import os
 from pathlib import Path
-from advanced_settings import validate, DEFAULTS, validate_key_bindings, DEFAULT_KEY_BINDINGS
+from advanced_settings import (validate, DEFAULTS, validate_key_bindings, DEFAULT_KEY_BINDINGS,
+                               APP_DEFAULTS, validate_app_settings)
 
 ADVANCED_FIELDS=tuple(DEFAULTS)
+
+
+def load_app_settings(path):
+    """Live-feature, streaming and detail-level preferences, with safe defaults."""
+    try:data=json.loads(Path(path).read_text(encoding='utf-8')) if path is not None else {}
+    except (OSError,ValueError):data={}
+    return validate_app_settings({k:data.get(k) for k in APP_DEFAULTS} if isinstance(data,dict) else {})
 
 
 def load_preferences(path):
@@ -32,11 +40,13 @@ def load_key_bindings(path):
     return load_preferences(path).get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
 
 
-def save_preferences(path,name,advanced,key_bindings=None):
+def save_preferences(path,name,advanced,key_bindings=None,app=None):
+    """Save preferences; app settings already on disk are kept unless new ones are supplied."""
     if path is None:return
+    app=validate_app_settings(app) if app is not None else load_app_settings(path)
     data=dict(version=1,name=name.strip()[:40] or 'player',
               **{key:advanced.get(key,DEFAULTS[key]) for key in ADVANCED_FIELDS},
-              key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS))
+              key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS),**app)
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')
