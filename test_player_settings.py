@@ -36,10 +36,10 @@ class PlayerSettingsTests(unittest.TestCase):
 
     def test_app_preferences_default_validate_and_survive_other_saves(self):
         from player_settings import load_app_settings
-        from advanced_settings import live_features_active,live_features_status
+        from advanced_settings import live_features_active,live_features_status,APP_DEFAULTS
         with TemporaryDirectory() as directory:
             path=Path(directory)/'player_settings.json'
-            self.assertEqual(load_app_settings(path),dict(live_features='auto',streaming_tools=False,detail_level='detailed'))
+            self.assertEqual(load_app_settings(path),APP_DEFAULTS)
             save_preferences(path,'Janne',DEFAULTS,None,dict(live_features='off',streaming_tools=True,detail_level='research'))
             save_preferences(path,'Janne',DEFAULTS)
             saved=load_app_settings(path)
@@ -48,7 +48,7 @@ class PlayerSettingsTests(unittest.TestCase):
             self.assertEqual(load_app_settings(path)['live_features'],'auto')
             self.assertFalse(load_app_settings(path)['streaming_tools'])
         self.assertTrue(live_features_active(dict(live_features='auto',detail_level='detailed')))
-        self.assertFalse(live_features_active(dict(live_features='auto',detail_level='research')))
+        self.assertTrue(live_features_active(dict(live_features='auto',detail_level='research')))
         self.assertTrue(live_features_active(dict(live_features='auto',detail_level='research',streaming_tools=True)))
         self.assertFalse(live_features_active(dict(live_features='off',streaming_tools=True)))
         self.assertTrue(live_features_active(dict(live_features='on',detail_level='research')))

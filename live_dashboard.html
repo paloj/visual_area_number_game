@@ -8,20 +8,21 @@ body:not(.tools) #embed{display:none}.setup{display:grid;grid-template-columns:m
 html.widget,html.widget body{background:transparent}body.widget{padding:0;overflow:hidden}body.widget header,body.widget #tools,body.widget .help,body.widget #details,body.widget .caption,body.widget #embed,body.widget #topnav{display:none}body.widget canvas{max-height:none;border-radius:0;background:transparent}body.widget.offline{opacity:.55}
 body.heatmap #cards{display:none}body.heatmap canvas{width:100vw;height:100vh;object-fit:contain}
 body.stats canvas{display:none}body.stats #cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;height:100vh;margin:0;align-content:center;padding:12px;box-sizing:border-box}body.stats .card{min-width:0;background:rgba(27,44,64,.92)}body.stats .card strong{font-size:clamp(20px,5vh,44px)}
+body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px}body[data-audience="science"] #details{border-left:3px solid #65cdbb;padding-left:12px}body[data-audience="share"] #tools{border-left:3px solid #65cdbb;padding-left:12px}
 </style>
 <header><div><h1>Visual Area · Live</h1><p id="run">Waiting for saved results…</p></div><div id="connection" role="status">Connecting…</div></header>
 <nav id="topnav" aria-label="Dashboard navigation"></nav>
 <div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing peripheral accuracy heatmap"></canvas><div id="waiting" role="status"></div>
 <p id="details"></p><small class="caption">Peripheral accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers excluded. Small samples remain uncertain.</small>
-<div id="tools"><button id="copy">Copy stream URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
-<section id="embed"><h2 id="setup">Stream setup</h2><p class="help" id="widgetHelp">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p>
+<div id="tools"><label>View <select id="audience"><option value="standard">Standard</option><option value="gamer">Gamer</option><option value="share">Share</option><option value="science">Science</option></select></label><label><input id="shareTools" type="checkbox"> Sharing tools</label><button id="copy">Copy share URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
+<section id="embed"><h2 id="setup">Share setup</h2><p class="help" id="widgetHelp">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p>
 <div class="setup"><div><label>Format <select id="format"></select></label><label>Refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
 <div><label><input id="quiet" type="checkbox"> Hide the “Waiting for game” message in the overlay</label></div><div id="links"></div>
 <p class="note">Widget overlays never show your player name. Copied URLs always use real data, never demo data.</p><button id="copyDemo">Copy positioning URL (demo data)</button> <span id="copiedDemo"></span>
 <p class="note">In OBS: Sources → + → Browser, paste the URL, and set the width and height shown. The source waits for the game and connects by itself, so you can set it up first.</p></div>
 <div><label>Preview <select id="previewWidget"><option value="heatmap">Peripheral heatmap</option><option value="stats">Mini stats</option></select></label><label><input id="demoPreview" type="checkbox" checked> Use demo data</label>
 <div id="previewBox"><iframe id="previewFrame" title="Overlay preview"></iframe></div><p class="note">The checkerboard shows what is transparent.</p></div></div></section>
-<p class="help" id="liveHelp">Use the stream URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers at the refresh interval above (default 1 second). Keep the game open.</p>
+<p class="help" id="audienceHint"></p><p class="help" id="liveHelp">Use the share URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers at the refresh interval above (default 1 second). Keep the game open.</p>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),current=location.protocol==='file:';let last=null;
@@ -29,13 +30,21 @@ const currentToken='__CURRENT_TOKEN__',currentBase='http://127.0.0.1:__CURRENT_P
 const hubPrefs=(()=>{try{return JSON.parse('__HUB_PREFS__')}catch(e){return {}}})();
 const requestedView=current?params.get('view'):{'/heatmap':'heatmap','/stats':'stats'}[location.pathname];
 const view=['heatmap','stats'].includes(requestedView)?requestedView:'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
-const streamTools=!current||(params.has('tools')?params.get('tools')==='1':hubPrefs.streaming_tools===true),demo=params.get('demo')==='1';
+const streamTools=params.has('tools')?params.get('tools')==='1':hubPrefs.streaming_tools===true,demo=params.get('demo')==='1';
 let pollMs=clampMs(params.get('refresh')??1000);
 if(view!=='full'){document.documentElement.classList.add('widget');document.body.classList.add('widget',view)}
 if(params.get('stream')==='1')document.body.classList.add('stream');
 if(params.get('quiet')==='1')document.body.classList.add('quiet');
 if(streamTools&&view==='full')document.body.classList.add('tools');
-if(current){$('copy').hidden=true;$('widgetHelp').textContent='Pick a format, preview it, then copy a URL into an OBS Browser Source at the suggested size. For a URL tied to one run, use Live dashboard / streaming in the game’s pause menu.';$('liveHelp').textContent='This local view follows the current game. Leave it open; it reconnects automatically when a game starts.'}
+if(current){$('copy').hidden=true;$('widgetHelp').textContent='Pick a format, preview it, then copy a URL into an OBS Browser Source at the suggested size. For a URL tied to one run, use Share / live view in the game’s pause menu.';$('liveHelp').textContent='This local view follows the current game. Leave it open; it reconnects automatically when a game starts.'}
+const audiences=['standard','gamer','share','science'];
+const audienceDefault={standard:'standard',play:'gamer',research:'science'}[hubPrefs.interface_preset]||'standard';
+let audience=audiences.includes(params.get('audience'))?params.get('audience'):audienceDefault;
+function emphasizeAudience(){document.body.dataset.audience=audience;$('audience').value=audience;$('shareTools').checked=streamTools;
+$('audienceHint').textContent={standard:'Live progress and measured performance.',gamer:'Follow game progress and clear times while you play.',share:'Prepare a browser view or OBS overlay. Sharing tools do not turn live updates on.',science:'Inspect accuracy and timing quality. Live updates are controlled separately in the game.'}[audience]}
+$('audience').onchange=()=>{audience=$('audience').value;emphasizeAudience();const url=new URL(location.href);url.searchParams.set('audience',audience);history.replaceState(null,'',url.href)};
+$('shareTools').onchange=()=>{const url=new URL(location.href);url.searchParams.set('tools',$('shareTools').checked?'1':'0');url.searchParams.set('audience',audience);location.href=url.href};
+emphasizeAudience();
 $('names').checked=params.get('name')==='1';
 const percent=s=>s.n?(100*s.correct/s.n).toFixed(1)+'%':'—';
 function draw(d){
@@ -48,7 +57,6 @@ $('cards').replaceChildren();for(const [title,value] of cards){const box=documen
 drawMap(d);
 $('details').textContent=`Flagged: ${d.flagged} · Timing unknown: ${d.unknown} (retained) · Last saved: ${new Date(d.saved_at*1000).toLocaleTimeString()}`;
 }
-const MIN_CELL_PX=6;
 function drawMap(d){
 const canvas=$('map'),c=canvas.getContext('2d'),dpr=window.devicePixelRatio||1;
 let k=1,ox=0,oy=0,cssW=d.width,cssH=d.height;
@@ -57,7 +65,7 @@ const bw=Math.round(cssW*dpr),bh=Math.round(cssH*dpr);
 if(canvas.width!==bw||canvas.height!==bh){canvas.width=bw;canvas.height=bh}
 c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,bw,bh);
 const cw=d.spacing||d.width/d.columns,ch=d.spacing||d.height/d.rows;
-if(view==='heatmap'&&cw*k<MIN_CELL_PX)return;
+// Keep the full map visible even when cells scale below a few screen pixels.
 c.setTransform(k*dpr,0,0,k*dpr,ox*dpr,oy*dpr);
 for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r*d.columns+col],x=d.spacing?d.width/2+(col-Math.floor(d.columns/2))*cw:(col+.5)*cw,y=d.spacing?d.height/2+(r-Math.floor(d.rows/2))*ch:(r+.5)*ch;c.fillStyle=cell?`hsl(${120*cell.correct/cell.n} 60% 40%)`:'#293545';c.fillRect(x-cw/2,y-ch/2,Math.max(1,cw-2),Math.max(1,ch-2))}
 c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();
@@ -94,8 +102,8 @@ $('refreshMs').onchange=()=>{pollMs=clampMs($('refreshMs').value);$('refreshMs')
 $('copyDemo').onclick=async()=>{const url=widgetUrl($('previewWidget').value,true);try{await navigator.clipboard.writeText(url);$('copiedDemo').textContent='Copied — for positioning only; replace it with the normal URL before going live.'}catch(e){$('copiedDemo').textContent=url}};
 $('fullscreen').onclick=()=>document.documentElement.requestFullscreen();
 if(current&&view==='full'){const nav=$('topnav'),add=(text,href,extra={})=>{const a=document.createElement('a');a.textContent=text;a.href=href;if(extra.current)a.setAttribute('aria-current','page');if(extra.cls)a.className=extra.cls;nav.append(a)};
-add('Results',resultsFile);add('Live','#',{current:true});if(streamTools)add('Stream setup','#setup');
-const flip=new URL(location.href);flip.searchParams.set('tools',streamTools?'0':'1');flip.hash='';add(streamTools?'Hide streaming tools':'Show streaming tools',flip.href,{cls:'quiet'})}
+add('Results',resultsFile);add('Live','#',{current:true});if(streamTools)add('Share setup','#setup');
+const flip=new URL(location.href);flip.searchParams.set('tools',streamTools?'0':'1');flip.hash='';add(streamTools?'Hide sharing tools':'Show sharing tools',flip.href,{cls:'quiet'})}
 else $('topnav').hidden=true;
 if(view==='full'&&streamTools)renderLinks();
 if(view!=='full')$('waiting').textContent=waitingText();

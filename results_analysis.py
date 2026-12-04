@@ -10,6 +10,7 @@ from game_core import measured_trials, question_answer, question_text
 from previous_runs import saved_runs
 from live_dashboard import write_current_view
 from player_settings import load_app_settings
+from interface_settings import INTERFACE_PRESETS
 
 
 def compatibility(session):
@@ -49,6 +50,7 @@ def build_data(directory):
             columns=s.get('columns',s.get('grid',9)),rows=s.get('rows',s.get('grid',9)),
             spacing=s.get('spacing'),exposure=s.get('exposure_ms'),cleared=cleared,
             seconds=s.get('wall_active_play_seconds'),pauses=s.get('wall_pause_count'),
+            time_complete=s.get('wall_play_time_complete') is True,
             group=compatibility(s),trials=rows))
     return runs
 
@@ -64,10 +66,11 @@ def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     output.parent.mkdir(parents=True,exist_ok=True)
     write_current_view(directory,output.parent,output.name)
     prefs=json.dumps(load_app_settings(directory/'player_settings.json'))
-    live_link=(f'<a href="{html.escape(live_url,quote=True)}">Open run-specific streaming view</a>' if live_url else
-               'For run-specific OBS streaming URLs, choose Live dashboard / streaming in the game’s pause menu.')
+    live_link=(f'<a href="{html.escape(live_url,quote=True)}">Open run-specific live view</a>' if live_url else
+               'For run-specific OBS view URLs, choose Share / live view in the game’s pause menu.')
     # Run data goes in last so saved text can never be mistaken for a placeholder.
     page=(template.replace('__LIVE_LINK__',live_link).replace('__HUB_PREFS__',prefs)
+          .replace('__INTERFACE_PRESETS__',json.dumps(INTERFACE_PRESETS))
           .replace('__SELECTED_RUN__',str(selected)).replace('__GENERATED__',datetime.now(timezone.utc).isoformat())
           .replace('__RUN_DATA__',data))
     output.write_text(page,encoding='utf-8')

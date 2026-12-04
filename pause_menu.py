@@ -7,6 +7,7 @@ from live_dashboard import start_live_dashboard
 
 from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
 from advanced_settings import key_label
+from interface_settings import validate_app_settings,interface_features,live_features_active
 
 
 class PauseMenu:
@@ -15,6 +16,7 @@ class PauseMenu:
         self.notice = 'Your completed answers are saved.'
         self.buttons = {}
         self.action = None
+        self.app=validate_app_settings(getattr(display,'app_settings',{}))
 
     def generate(self):
         try:
@@ -27,6 +29,16 @@ class PauseMenu:
         except (OSError, ValueError, ImportError) as error:
             self.notice = 'Could not open the report. Your answers remain saved.'
             print('Heatmap export error:', error)
+
+    def menu_items(self):
+        items=[('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Esc]')]
+        if interface_features(self.app)['analysis']:
+            items.append(('heatmap',f'View heatmap  [{key_label(self.display.key_bindings,"heatmap")}]'))
+        items.append(('analysis','Results & analysis' if interface_features(self.app)['analysis'] else 'Results'))
+        live=getattr(self.display,'live_features_enabled',live_features_active(self.app))
+        if live or self.app['streaming_tools']:
+            items.append(('live','Share / live view' if self.app['streaming_tools'] else 'Live dashboard'))
+        return items+[('menu','Return to main menu  [M]'),('quit','Save and exit  [Q]')]
 
     def draw(self):
         d, pg = self.display, self.display.pg
@@ -46,13 +58,9 @@ class PauseMenu:
             label(progress_text(self.session)+' — safely saved',top+40)
         from wall_timer import play_stats_text
         label(play_stats_text(self.session) if wall else
-              'An interrupted question restarts when you continue.',top+77,(160,178,200))
-        for i,(action,title) in enumerate((('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Esc]'),
-                                         ('heatmap',f'View heatmap  [{key_label(self.display.key_bindings,"heatmap")}]'),
-                                         ('analysis','Results & analysis'),
-                                         ('live','Live dashboard / streaming'),
-                                         ('menu','Return to main menu  [M]'),
-                                         ('quit','Save and exit  [Q]'))):
+              'A pause during a peripheral question counts it as missed.',top+77,(160,178,200))
+        self.buttons={}
+        for i,(action,title) in enumerate(self.menu_items()):
             box = pg.Rect(left,top+125+i*60,760,50)
             self.buttons[action] = box
             pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=6)
@@ -88,8 +96,9 @@ class PauseMenu:
             self.action = action
 
     def open_live(self):
-        if not getattr(self.display,'live_features_enabled',True):
-            self.notice='Live views are off. Turn them on in Customize > Live.'
+        if not getattr(self.display,'live_features_enabled',live_features_active(self.app)):
+            if self.app['streaming_tools']:self.open_analysis('live')
+            else:self.notice='Live updates are off. Turn them on in Customize > Live.'
             return
         try:
             save_session(self.path,self.session)
@@ -103,7 +112,7 @@ class PauseMenu:
             self.notice='Could not open live view. Your answers remain saved.'
             print('Live dashboard error:',error)
 
-    def open_analysis(self):
+    def open_analysis(self,page=None):
         try:
             save_session(self.path,self.session)
             options={}
@@ -111,7 +120,7 @@ class PauseMenu:
             report=write_dashboard(Path(self.path).parent,selected_run=self.path,**options)
             self.notice='Analysis saved. Return here and choose Continue when ready.'
             self.display.pg.display.iconify()
-            if not webbrowser.open(report.resolve().as_uri()):
+            if not webbrowser.open(report.resolve().as_uri()+('#'+page if page else '')):
                 self.notice='Analysis saved in the saves folder; browser could not be opened.'
         except (OSError,ValueError,ImportError) as error:
             self.notice='Could not open analysis. Your answers remain saved.'

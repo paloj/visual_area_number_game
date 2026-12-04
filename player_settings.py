@@ -9,9 +9,16 @@ ADVANCED_FIELDS=tuple(DEFAULTS)
 
 
 def load_app_settings(path):
-    """Live-feature, streaming and detail-level preferences, with safe defaults."""
+    """Presentation preferences, separate from test settings and results."""
     try:data=json.loads(Path(path).read_text(encoding='utf-8')) if path is not None else {}
     except (OSError,ValueError):data={}
+    if isinstance(data,dict) and 'interface_preset' not in data:
+        # Preserve the old effective choices once; new presets never control live updates.
+        if data.get('detail_level') in ('simple','research'):
+            data['feature_overrides']=dict(analysis=data['detail_level']!='simple',
+                                           technical=data['detail_level']=='research')
+        if (data.get('live_features','auto')=='auto' and data.get('detail_level')=='research'
+                and data.get('streaming_tools') is not True):data['live_features']='off'
     return validate_app_settings({k:data.get(k) for k in APP_DEFAULTS} if isinstance(data,dict) else {})
 
 

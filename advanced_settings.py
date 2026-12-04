@@ -71,36 +71,10 @@ def key_label(bindings,action):
     return bindings[action].upper()
 
 
-# Local application preferences. They never change a test and are not saved in sessions.
-APP_DEFAULTS=dict(live_features='auto',streaming_tools=False,detail_level='detailed')
-LIVE_FEATURE_CHOICES=('auto','on','off')
-DETAIL_LEVELS=('simple','detailed','research')
-
-
-def validate_app_settings(values):
-    values=values if isinstance(values,dict) else {}
-    result=dict(APP_DEFAULTS)
-    if values.get('live_features') in LIVE_FEATURE_CHOICES:result['live_features']=values['live_features']
-    if isinstance(values.get('streaming_tools'),bool):result['streaming_tools']=values['streaming_tools']
-    if values.get('detail_level') in DETAIL_LEVELS:result['detail_level']=values['detail_level']
-    return result
-
-
-def live_features_active(app):
-    """Auto follows the Detail level: Research avoids background processes unless streaming tools are on."""
-    app=validate_app_settings(app)
-    if app['live_features']=='auto':
-        return app['detail_level']!='research' or app['streaming_tools']
-    return app['live_features']=='on'
-
-
-def live_features_status(app):
-    app=validate_app_settings(app)
-    if live_features_active(app):
-        return f'Live views: {app["live_features"].title()} – ready'
-    if app['live_features']=='auto':
-        return 'Live views: Auto – off at Research level (change in Customize > Live)'
-    return 'Live views: Off (change in Customize > Live)'
+# Re-export app preferences for existing callers; these never enter session settings.
+from interface_settings import (APP_DEFAULTS,LIVE_FEATURE_CHOICES,DETAIL_LEVELS,
+    FEATURE_LABELS,INTERFACE_PRESETS,validate_app_settings,interface_features,
+    select_interface_preset,live_features_active,live_features_status)
 
 
 def rgb(color):
@@ -115,20 +89,33 @@ class AdvancedMenu:
         self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={};self.tab='Appearance'
 
-    tabs = ('Appearance','Timing','Questions','Display','Controls','Live')
+    tabs = ('Interface','Appearance','Timing','Questions','Display','Controls','Live')
     tab_fields = {'Appearance': FIELDS[4:10], 'Timing': FIELDS[:4],
-                  'Questions': [], 'Display': FIELDS[10:], 'Controls': [], 'Live': []}
-    app_rows = (('live_features','Live features',LIVE_FEATURE_CHOICES,
-                 'Auto is on, except at Research level. Off starts nothing in the background.'),
-                ('streaming_tools','Streaming tools',(False,True),
-                 'Shows stream setup in the browser Live page. Off keeps it uncluttered.'),
+                  'Questions': [], 'Display': FIELDS[10:], 'Controls': [], 'Live': [], 'Interface': []}
+    app_rows = (('live_features','Live updates',LIVE_FEATURE_CHOICES,
+                 'Auto / On updates live views during runs. Off stops all live workers.'),
+                ('streaming_tools','Sharing tools',(False,True),
+                 'Shows sharing and OBS setup. This does not enable live updates.'),
                 ('detail_level','Detail level',DETAIL_LEVELS,
                  'How much analysis the results page opens with. Changeable there too.'))
+
+    def visible_tabs(self):
+        features=interface_features(self.app)
+        return [tab for tab in self.tabs if features['technical'] or tab not in ('Timing','Display')]
+
+    def cycle_override(self,key):
+        overrides=self.app['feature_overrides']
+        if key not in overrides:overrides[key]=True
+        elif overrides[key]:overrides[key]=False
+        else:del overrides[key]
 
     def cycle_app(self,key):
         for name,_,choices,_ in self.app_rows:
             if name==key:
                 self.app[key]=choices[(choices.index(self.app[key])+1)%len(choices)]
+                if key=='detail_level':
+                    self.app['feature_overrides'].update(analysis=self.app[key]!='simple',
+                                                         technical=self.app[key]=='research')
 
     def select_tab(self,tab):
         self.tab=tab
@@ -138,24 +125,47 @@ class AdvancedMenu:
 
     def draw(self):
         d,pg=self.display,self.display.pg
+        if self.tab not in self.visible_tabs():self.select_tab('Interface')
         d.screen.fill((12,18,28))
         left,top=(d.width-900)//2,max(8,(d.height-620)//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label('CUSTOMIZE',left,top)
-        label('Saved for new runs. Continued runs keep their original test settings.',left,top+36,(160,178,200))
+        label('Interface choices change menus only. Test settings stay the same.',left,top+36,(160,178,200))
         self.buttons={};self.boxes={}
-        for i,tab in enumerate(self.tabs):
-            box=pg.Rect(left+i*150,top+78,144,42);self.buttons['tab:'+tab]=box
+        tab_width=900//len(self.visible_tabs())
+        for i,tab in enumerate(self.visible_tabs()):
+            box=pg.Rect(left+i*tab_width,top+78,tab_width-6,42);self.buttons['tab:'+tab]=box
             pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=6)
             label(tab,box.x+10,box.y+10)
-        for i,(key,title) in enumerate(self.tab_fields[self.tab]):
+        fields=self.tab_fields[self.tab]
+        if not interface_features(self.app)['play']:
+            fields=[(k,t) for k,t in fields if not k.startswith('wall_crack')]
+        for i,(key,title) in enumerate(fields):
             x=left+(i%2)*460;y=top+155+(i//2)*85
             label(title,x,y)
             box=pg.Rect(x,y+28,440,38);self.boxes[key]=box
             pg.draw.rect(d.screen,(29,42,60),box,border_radius=5)
             pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=5)
             label(self.values[key],x+10,y+36)
+        if self.tab=='Interface':
+            box=pg.Rect(left,top+145,440,42);self.buttons['preset']=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=6)
+            label('Preset: '+self.app['interface_preset'].title()+'   [P]',box.x+12,box.y+10)
+            label('Overrides: Preset / Show / Hide. Keys 1-4 change each group.',left,top+205,(160,178,200))
+            features=interface_features(self.app)
+            for i,(key,title) in enumerate(FEATURE_LABELS.items()):
+                x=left+(i%2)*460;y=top+245+(i//2)*75
+                box=pg.Rect(x,y,440,48);self.buttons['feature:'+key]=box
+                override=self.app['feature_overrides'].get(key)
+                state=('Show' if override else 'Hide') if override is not None else 'Preset'
+                pg.draw.rect(d.screen,(35,75,100) if features[key] else (29,42,60),box,border_radius=6)
+                label(f'{i+1}  {title}: {state}',x+12,y+8)
+                label('Visible' if features[key] else 'Hidden',x+12,y+29,(160,178,200))
+            for i,(key,title) in enumerate((('all_features','Show all features'),('reset_features','Use preset defaults'))):
+                box=pg.Rect(left+i*460,top+410,440,40);self.buttons[key]=box
+                pg.draw.rect(d.screen,(35,75,100),box,border_radius=6);label(title,box.x+12,box.y+10)
+            label('Sharing and live updates stay independent in the Live tab.',left,top+470,(160,178,200))
         if self.tab=='Questions':
             label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+145)
             for i,(op,name) in enumerate(zip('+-*/',('Addition +','Subtraction -','Multiplication ×','Division ÷'))):
@@ -167,17 +177,19 @@ class AdvancedMenu:
             box=pg.Rect(left,top+170,440,48);self.buttons['keys']=box
             pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
             label('Edit key mappings... [K]',box.x+12,box.y+12)
+        if self.active not in self.boxes and self.boxes:self.active=next(iter(self.boxes))
         if self.tab=='Appearance':
             try:
                 settings=validate(self.values)
                 preview=pg.Rect(left,top+425,250,55)
                 pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
                 from wall_break import draw_cracks
-                draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
+                if interface_features(self.app)['play']:
+                    draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
                 font=pg.font.Font(None,settings['font_size'])
                 surface=font.render('Z+4',True,rgb(settings['text_hex']))
                 d.screen.blit(surface,surface.get_rect(center=preview.center))
-                label('Question / crack preview',left+270,top+440,(160,178,200))
+                label('Question / crack preview' if interface_features(self.app)['play'] else 'Question preview',left+270,top+440,(160,178,200))
             except ValueError:pass
         if self.tab=='Live':
             label('Let a browser follow your current game, even if it was opened first.',left,top+140,(160,178,200))
@@ -185,6 +197,7 @@ class AdvancedMenu:
                 box=pg.Rect(left,top+185+i*95,440,42);self.buttons['app:'+key]=box
                 pg.draw.rect(d.screen,(35,75,100),box,border_radius=6)
                 value=self.app[key];shown=('On' if value else 'Off') if isinstance(value,bool) else str(value).title()
+                if key=='detail_level' and value=='research':shown='Technical'
                 label(f'{title}: {shown}   (click or {title[0]} to change)',box.x+12,box.y+10)
                 label(help_text,left,box.y+48,(160,178,200))
         label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+510,(255,160,140) if self.error else (160,178,200))
@@ -210,24 +223,39 @@ class AdvancedMenu:
                         op=key[3:];current=self.values['operations']
                         self.values['operations']=current.replace(op,'') if op in current else current+op
                     elif key.startswith('app:'):self.cycle_app(key[4:])
+                    elif key.startswith('feature:'):self.cycle_override(key[8:])
+                    elif key=='preset':
+                        presets=list(INTERFACE_PRESETS)
+                        self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+                    elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
+                    elif key=='reset_features':self.app['feature_overrides']={}
                     elif key=='apply':self.apply()
                     elif key=='back':self.back=True
                     elif key=='keys':self.open_key_mappings()
-                    else:self.values={k:str(v) for k,v in DEFAULTS.items()};self.error=''
+                    else:
+                        self.values={k:str(v) for k,v in DEFAULTS.items()}
+                        self.app=validate_app_settings({})
+                        self.error=''
         elif event.type==pg.KEYDOWN:
             if event.key==pg.K_ESCAPE:self.back=True
             elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):self.apply()
             elif event.key==pg.K_TAB and getattr(event,'mod',0)&pg.KMOD_CTRL:
-                self.select_tab(self.tabs[(self.tabs.index(self.tab)+1)%len(self.tabs)])
+                tabs=self.visible_tabs()
+                self.select_tab(tabs[(tabs.index(self.tab)+1)%len(tabs)] if self.tab in tabs else 'Interface')
             elif event.key==pg.K_k:self.open_key_mappings()
+            elif self.tab=='Interface' and event.key==pg.K_p:
+                presets=list(INTERFACE_PRESETS)
+                self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+            elif self.tab=='Interface' and pg.K_1<=event.key<=pg.K_4:
+                self.cycle_override(list(FEATURE_LABELS)[event.key-pg.K_1])
             elif self.tab=='Live' and event.key in (pg.K_l,pg.K_s,pg.K_d):
                 self.cycle_app({pg.K_l:'live_features',pg.K_s:'streaming_tools',pg.K_d:'detail_level'}[event.key])
             elif self.active is None:return
             elif event.key==pg.K_TAB:
-                keys=[k for k,_ in self.tab_fields[self.tab]];step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
+                keys=list(self.boxes);step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
                 self.active=keys[(keys.index(self.active)+step)%len(keys)];self.replace=True
             elif event.key in (pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):
-                keys=[key for key,_ in self.tab_fields[self.tab]];index=keys.index(self.active)
+                keys=list(self.boxes);index=keys.index(self.active)
                 if event.key==pg.K_UP:index=(index-2)%len(keys)
                 elif event.key==pg.K_DOWN:index=(index+2)%len(keys)
                 elif event.key==pg.K_LEFT:index=(index-1)%len(keys)

@@ -1,6 +1,7 @@
 """Mouse and keyboard setup for a new game; no session is written until Start."""
 from pathlib import Path
 from app_version import VERSION, BUILD_DATE
+from interface_settings import interface_features
 from game_core import adaptive_layout, question_text, stimulus_sizes
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
@@ -43,12 +44,19 @@ class StartMenu:
     def visible_fields(self):
         return [(key,title) for key,title in self.fields if self.mode!='wall_break' or key!='questions']
 
+    def visible_modes(self):
+        features=interface_features(self.app_settings)
+        # Never silently change the current test when an interface group is hidden.
+        return [mode for mode in NEW_RUN_MODES if mode==self.mode or
+                features['play' if mode=='wall_break' else 'measurement']]
+
     def __init__(self, display, args):
         self.display, self.args = display, args
         self.preferences_path=getattr(args,'preferences_path',None)
         remembered=load_preferences(self.preferences_path)
         self.key_bindings=remembered.get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
         self.app_settings=load_app_settings(self.preferences_path)
+        self.display.app_settings=self.app_settings
         self.display.key_bindings=self.key_bindings
         self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
                            questions=str(args.questions), spacing=str(args.spacing))
@@ -92,12 +100,15 @@ class StartMenu:
         label('VISUAL AREA NUMBER GAME',left,top)
         label('Measure peripheral visual performance with brief arithmetic tasks.',
               left,top+48,(160,178,200),True)
+        label('Interface: '+self.app_settings['interface_preset'].title()+'  ·  Change in Customize > Interface',
+              left,top+78,(160,178,200),True)
         self.landing_buttons={}
         items=[
             ('new','Start a new run','Choose a mode, exposure, and question budget.'),
             ('previous','Continue a saved run','Resume, extend, or fill gaps in a previous session.'),
             ('advanced','Customize','Change timing, appearance, and physical-display notes.'),
-            ('results','Results & analysis','Review history, compare runs, and combine compatible results.'),
+            ('results','Results & analysis' if interface_features(self.app_settings)['analysis'] else 'Results',
+             'Review saved results and heatmaps.'),
             ('quit','Exit','Close the application.'),
         ]
         for index,(key,title,description) in enumerate(items):
@@ -167,6 +178,8 @@ class StartMenu:
         label('1  Choose a mode and strategy', left, top+35, (160,178,200))
         self.controls = {}
         mode_name=MODES[self.mode]
+        if not interface_features(self.app_settings)['play' if self.mode=='wall_break' else 'measurement']:
+            mode_name+=' (current selection retained)'
         if self.mode not in NEW_RUN_MODES:
             mode_name='Expand from center'
         preference_enabled=self.mode in ('adaptive','whole_screen')
@@ -278,8 +291,14 @@ class StartMenu:
             self.advanced=result
             self.key_bindings=menu.key_bindings
             self.app_settings=menu.app
+            self.display.app_settings=self.app_settings
             self.display.key_bindings=self.key_bindings
             save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings)
+            from advanced_settings import live_features_active
+            if not live_features_active(self.app_settings):
+                from live_dashboard import stop_live_dashboards
+                stop_live_dashboards()
+                self.display.live_dashboard_url=None
             self.display.configure(result)
             sizes=stimulus_sizes(self.display.font,self.advanced)
             self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)
@@ -306,7 +325,7 @@ class StartMenu:
                     if not box.collidepoint(event.pos):continue
                     if key=='pace' and self.mode!='adaptive':continue
                     if key=='preference' and self.mode in ('refine','wall_break'):continue
-                    options=(list(DIFFICULTIES) if key=='wall_difficulty' else list(NEW_RUN_MODES) if key=='mode' else
+                    options=(list(DIFFICULTIES) if key=='wall_difficulty' else self.visible_modes() if key=='mode' else
                              list({'preference':PREFERENCE_LABELS,'pace':PACE_LABELS}[key]))
                     setattr(self,key,options[(options.index(getattr(self,key))+1)%len(options)])
                     self.error=''

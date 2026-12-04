@@ -68,7 +68,9 @@ def snapshot(session):
 
 def make_server(path,port=0,token=None):
     path=Path(path)
-    template=Path(__file__).with_name('live_dashboard.html').read_bytes()
+    from player_settings import load_app_settings
+    prefs=json.dumps(load_app_settings(path.parent/'player_settings.json'))
+    template=Path(__file__).with_name('live_dashboard.html').read_text(encoding='utf-8').replace('__HUB_PREFS__',prefs).encode('utf-8')
     cache={}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
@@ -178,3 +180,17 @@ def restore_live_dashboard(path):
     except (OSError,ValueError,EOFError) as error:
         print('Live dashboard restore error:',error)
         return None
+
+
+def stop_live_dashboards():
+    """Stop run-specific workers, keeping their saved ports for later reconnects.
+
+    The current-game worker is owned and stopped by _run_once before the menu opens.
+    """
+    for path,(process,_) in list(_workers.items()):
+        if process.is_alive():process.terminate()
+        process.join(timeout=5)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=5)
+        del _workers[path]

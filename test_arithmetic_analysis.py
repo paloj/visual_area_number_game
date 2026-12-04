@@ -8,6 +8,21 @@ from results_analysis import compatibility, write_dashboard, build_data
 import json
 
 class ArithmeticTests(unittest.TestCase):
+    def test_report_preserves_complete_partial_and_unknown_play_timers(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=dict(schema_version=1,player='Test',schedule=[],width=800,height=600,
+                      grid=3,sampling='wall_break',status='complete',wall_active_play_seconds=60,
+                      trials=[dict(phase='measurement',kind='peripheral',cell=c,x=10,y=10,
+                                   a=2,b=3,correct=True) for c in range(9) if c!=4])
+            for name,extra in [('complete',dict(wall_play_time_complete=True)),
+                               ('partial',dict(wall_play_time_complete=False)),('unknown',{})]:
+                Path(d,name+'.json').write_text(json.dumps({**base,**extra}),encoding='utf-8')
+            runs={r['file']:r for r in build_data(d)}
+            self.assertTrue(runs['complete.json']['time_complete'])
+            self.assertFalse(runs['partial.json']['time_complete'])
+            self.assertFalse(runs['unknown.json']['time_complete'])
+            self.assertTrue(all(r['cleared']==8 for r in runs.values()))
+
     def test_report_creates_a_reusable_current_game_view(self):
         with tempfile.TemporaryDirectory() as d:
             report=write_dashboard(d).read_text(encoding='utf-8')

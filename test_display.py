@@ -228,6 +228,40 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(trial.call_args_list[0],trial.call_args_list[1])
         paused.assert_called_once_with(True)
 
+    def pause_after_onset(self,kind):
+        from game_core import PauseGame
+        d=self.display;original_flip=d.pg.display.flip;original_events=d.events
+        flips=[];raised=[]
+        def flip():
+            original_flip();flips.append(time.perf_counter())
+        def events():
+            result=original_events()
+            if len(flips)>=2 and time.perf_counter()-flips[1]>=.04 and not raised:
+                raised.append(1);raise PauseGame(True)
+            return result
+        target=dict(kind=kind,cell=0,x=80,y=80,a=2,b=3)
+        with patch.object(d,'events',events),patch.object(d.pg.display,'flip',flip),patch.object(d,'on_pause') as paused:
+            return d.trial(target,300,2000,'measurement',1),paused
+    def test_peripheral_pause_after_onset_is_recorded_as_miss(self):
+        row,paused=self.pause_after_onset('peripheral')
+        d=self.display
+        self.assertEqual(row['outcome'],'paused')
+        self.assertFalse(row['correct'])
+        paused.assert_not_called()
+        with patch.object(d,'on_pause') as later:
+            d.flush_deferred_pause()
+        later.assert_called_once_with(True)
+        self.assertIsNone(d.deferred_pause)
+
+    def test_peripheral_pause_before_onset_restarts_question(self):
+        from game_core import PauseGame
+        target=dict(kind='peripheral',cell=0,x=80,y=80,a=2,b=3)
+        row=dict(outcome='answer',correct=True)
+        with patch.object(self.display,'_trial',side_effect=[PauseGame(False),row]):
+            with patch.object(self.display,'on_pause') as paused:
+                self.assertEqual(self.display.trial(target,150,5000,'measurement',1),row)
+        paused.assert_called_once_with(False)
+
     def test_remapped_answer_and_pause_keys(self):
         from game_core import PauseGame
         from advanced_settings import DEFAULT_KEY_BINDINGS
@@ -374,6 +408,42 @@ class DisplayTests(unittest.TestCase):
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
         self.assertNotIn('live_features',menu.result)
 
+    def test_customize_defaults_resets_live_settings_and_apply_preserves_them(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS,APP_DEFAULTS
+        from player_settings import save_preferences,load_app_settings
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        pg=self.display.pg
+        original=dict(live_features='off',streaming_tools=True,detail_level='research')
+        menu=AdvancedMenu(self.display,{**DEFAULTS,'font_size':48},app_settings=original)
+        menu.select_tab('Live');menu.draw()
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['defaults'].center))
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertEqual(menu.app,APP_DEFAULTS)
+        self.assertEqual(menu.result,DEFAULTS)
+        self.assertEqual(original,dict(live_features='off',streaming_tools=True,detail_level='research'))
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            save_preferences(path,'Test',menu.result,menu.key_bindings,menu.app)
+            self.assertEqual(load_app_settings(path),APP_DEFAULTS)
+
+    def test_applying_live_off_stops_existing_workers_immediately(self):
+        from start_menu import StartMenu
+        from advanced_settings import AdvancedMenu
+        args=SimpleNamespace(name='player',exposure_ms=200,questions=40,spacing=32,
+                             skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(self.display,args)
+        self.display.live_dashboard_url='http://127.0.0.1:12345/'
+        def apply_off(panel):
+            panel.app['live_features']='off'
+            panel.apply()
+            return panel.result
+        with patch.object(AdvancedMenu,'show',apply_off),patch('live_dashboard.stop_live_dashboards') as stop:
+            menu.open_advanced()
+            stop.assert_called_once_with()
+        self.assertIsNone(self.display.live_dashboard_url)
+        self.assertEqual(menu.app_settings['live_features'],'off')
+
     def test_customize_tabs_and_operation_selection(self):
         from advanced_settings import AdvancedMenu,DEFAULTS
         pg=self.display.pg
@@ -387,7 +457,61 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(menu.result['operations'],'+-*/')
         menu=AdvancedMenu(self.display,DEFAULTS);menu.draw()
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_TAB,mod=pg.KMOD_CTRL))
-        self.assertEqual(menu.tab,'Timing')
+        self.assertEqual(menu.tab,'Questions')  # Standard hides technical tabs.
+
+    def test_interface_menu_preserves_test_values_and_overrides_restore_tabs(self):
+        from copy import deepcopy
+        from advanced_settings import AdvancedMenu,DEFAULTS
+        from interface_settings import interface_features
+        pg=self.display.pg
+        settings={**DEFAULTS,'font_size':40,'operations':'-*/','calibration_min_ms':25}
+        menu=AdvancedMenu(self.display,settings,app_settings=dict(live_features='off',streaming_tools=True))
+        original=deepcopy(menu.values)
+        menu.select_tab('Interface');menu.draw()
+        for preset in ('play','research','standard'):
+            menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_p))
+            self.assertEqual(menu.app['interface_preset'],preset)
+            self.assertEqual(menu.values,original)
+            self.assertEqual(menu.app['live_features'],'off')
+            self.assertTrue(menu.app['streaming_tools'])
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_4))
+        self.assertTrue(interface_features(menu.app)['technical'])
+        self.assertIn('Timing',menu.visible_tabs())
+        menu.select_tab('Timing');menu.draw()
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['defaults'].center))
+        menu.draw()  # Defaults can hide the currently open technical tab safely.
+        self.assertEqual(menu.tab,'Interface')
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['all_features'].center))
+        self.assertTrue(all(interface_features(menu.app).values()))
+
+    def test_preset_keeps_selected_mode_and_common_navigation_accessible(self):
+        from start_menu import StartMenu
+        from interface_settings import select_interface_preset
+        from pause_menu import PauseMenu
+        args=SimpleNamespace(name='player',exposure_ms=200,questions=40,spacing=32,
+                             skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(self.display,args)
+        original=dict(menu.values)
+        menu.app_settings=select_interface_preset(dict(live_features='off'),'play')
+        self.assertEqual(menu.visible_modes(),['adaptive','wall_break'])
+        menu.draw()
+        self.assertEqual(menu.mode,'adaptive')
+        self.assertEqual(menu.values,original)
+        menu.screen='landing';menu.draw()
+        self.assertTrue({'previous','advanced','results','quit'}<=set(menu.landing_buttons))
+        self.display.app_settings=menu.app_settings
+        pause=PauseMenu(self.display,dict(trials=[],schedule=[],trial_budget=40),'unused.json')
+        pause.draw()
+        self.assertNotIn('live',pause.buttons)
+        self.assertNotIn('heatmap',pause.buttons)
+        self.assertIn('analysis',pause.buttons)
+        pause.app['streaming_tools']=True
+        pause.draw()
+        self.assertIn('live',pause.buttons)
+        with patch.object(pause,'open_analysis') as analysis,patch('pause_menu.start_live_dashboard') as start:
+            pause.open_live()
+            analysis.assert_called_once_with('live')
+            start.assert_not_called()
 
     def test_advanced_hex_edit_apply_and_cancel(self):
         from advanced_settings import AdvancedMenu,DEFAULTS

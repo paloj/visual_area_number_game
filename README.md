@@ -69,7 +69,7 @@ set the question budget and distance between neighboring locations. Click **Star
 game** to begin. Click a field to replace its value; Tab switches fields and Enter
 starts. Esc returns from setup to the main menu without creating a session.
 
-**Advanced settings** opens a separate panel with Apply, Cancel, and Defaults:
+**Customize** opens a separate panel with Apply, Cancel, and Defaults:
 
 - Calibration floor in milliseconds (default 150). Lower it to opt into shorter
   flashes; short calibration is enabled only after a successful refresh check.
@@ -453,7 +453,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
   Esc resumes. Continue the saved run later through Previous runs.
 - **Return to main menu:** on the pause screen, click **Save and return to main
   menu** or press **M**. The current run is saved for Previous runs > Continue;
-  an interrupted question is not counted. This also works during calibration and
+  a peripheral question in progress counts as missed. This also works during calibration and
   Wall Break. Quitting is available from the pause menu or main menu.
 - **H** (remappable): pause, generate the current heatmap, and open it in your browser.
 - The pause screen has clickable **Continue**, **Generate and open heatmap**, and
@@ -462,9 +462,12 @@ shorter exploratory run, custom spacing, or the original uniform grid:
   check, Esc or closing the window returns to the main menu. Losing focus pauses play.
 - **Q during play, instructions, or calibration:** no quit action. On the pause
   screen, Q selects **Save and exit**; the main menu also provides **Exit**.
-- Pausing saves all completed answers. The interrupted question is not counted and
-  restarts with a fresh fixation interval and timer on Continue. It may have been
-  seen already; pauses are logged with timestamps and the completed-trial count.
+- Pausing saves all completed answers. A pause (including losing focus) while a
+  peripheral question is showing or awaiting an answer records that question as
+  missed (`outcome: "paused"`), so pausing cannot be used to see it again or to
+  stall. A pause during a central question, or before the question appears,
+  restarts it with a fresh fixation interval and timer on Continue. Pauses are
+  logged with timestamps and the completed-trial count.
 - Heatmap generation writes both **SVG and PNG** beside the session JSON in `saves/`.
   The game minimizes to make the browser accessible and remains paused until you
   return and choose Continue. Reports include only completed measured trials.
@@ -532,6 +535,9 @@ Run automated checks with the project's `.venv` (not a global Python):
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
+Dashboard JavaScript regression tests also run when Node.js is installed; otherwise
+those tests are skipped. Node.js is not needed to play the game or use the dashboard.
+
 ## Legacy project notes (2021-2022)
 
 The instructions below describe only the original `numberadding.py` prototype.
@@ -590,11 +596,39 @@ Every other on the center, and every other randomly off center.
 - After hundreds of tests it will be possible to create an area where the subjects will get the answer right and where the answers will start to go wrong as a heatmap. This will represent the visual area of understanding of the subject.
 
 
+### Interface presets and overrides
+
+Open **Customize > Interface** to choose **Standard** (the default), **Play**, or
+**Research**. These are presentation presets, separate from the test mode:
+
+| Preset | Play modes | Measurement modes | Detailed analysis | Technical settings |
+| --- | --- | --- | --- | --- |
+| Standard | Show | Show | Show | Hide |
+| Play | Show | Hide | Hide | Hide |
+| Research | Hide | Show | Show | Show |
+
+Each group has a **Preset / Show / Hide** override. **Show all features** always
+restores access; **Use preset defaults** clears overrides. P cycles presets and
+1–4 cycle the feature overrides while the Interface tab is open. Changing a preset
+resets visibility overrides, but keeps sharing tools and live updates unchanged.
+
+Interface choices never change exposure, calibration, questions, sampling,
+selected test mode, or saved trials. A currently selected mode remains available
+even if its group is hidden, until you explicitly choose another mode. Continue,
+Results, Customize and Exit remain accessible, including results from hidden modes.
+Technical tabs and Wall Break appearance fields follow the relevant feature groups.
+
+**Sharing tools** exposes browser/OBS setup; **Live updates** controls the background
+service. Either can be enabled without the other. The gameplay screen remains free
+of statistics. Existing preferences retain their effective live setting during
+migration: old Auto + Research configurations that disabled live updates become Off.
+
 ### Customize and arithmetic
 
 Open **Customize** from the main menu or new-run setup. Tabs separate Appearance,
-Timing, Questions, Display notes, and Controls. Apply saves all tabs; Cancel discards
-changes. Ctrl+Tab changes tabs and Tab moves between fields.
+Timing, Questions, Display notes, Controls, and Live. Apply saves all tabs; Cancel
+discards changes. Defaults resets stimulus and Live preferences; key mappings have
+their own Defaults button. Ctrl+Tab changes tabs and Tab moves between fields.
 
 In Questions, select any combination of addition, subtraction, multiplication and
 division. Addition remains the default. Answers stay integers from 1–9, balanced
@@ -630,19 +664,26 @@ The portable HTML includes player names and results; review it before sharing.
 #### The results hub
 
 The page opens as a hub with a top bar: **Overview · Runs · Compare · Live · Data**.
-Two switches in the bar control how much you see:
+The bar has an audience selector plus detail and sharing controls:
 
+- **View**: *Standard*, *Gamer*, *Share*, or *Science* emphasizes the relevant menus.
+  This is a local browser preference; it never changes the selected runs, quality
+  filter, recorded data, or live-update switch. **Customize this view** offers
+  feature overrides and **Show all features**.
 - **Detail**: *Simple* shows cards and the heatmap; *Detailed* (default) adds
-  comparisons, question difficulty, response times and timing notes; *Research* also
+  comparisons, question difficulty, response times and timing notes; *Technical* also
   lists each selected run's setup and timing counts on the Data page.
-- **Streaming tools**: off by default. When on, the Live page offers stream setup.
+- **Sharing tools**: off by default. When on, the Live page offers share setup.
 
 Wall Break runs get a game-style overview (squares cleared, active time, pauses, best
-clear time). Hidden-grid and visible-board results should not be compared directly.
-The defaults for both switches come from **Customize > Live** in the game; the bar
-changes only the page you are viewing.
+clear time). Best clear times require a fully cleared board and a complete play
+timer. Partial or unknown historical timing is excluded from records and labeled
+as partial in the overview. Hidden-grid and visible-board results should not be compared directly.
+Initial visibility follows **Customize > Interface**, and sharing follows **Customize > Live**.
+The browser remembers local overrides. Choosing Share emphasizes sharing options
+but does not enable sharing tools or start a live server; use the separate switches.
 
-#### Live views and streaming
+#### Live views and sharing
 
 The accompanying `live_current.html` follows the current run rather than the
 selected saved result. Open it (or its heatmap or stats view) before a game starts
@@ -653,14 +694,15 @@ game stops.
 
 **Customize > Live** sets whether the game starts the local live endpoint:
 
-- **Auto** (default): on, except at Research level unless streaming tools are on.
+- **Auto** (default): starts live updates during a run, independently of the interface preset and sharing tools.
 - **On**: always starts with the game.
-- **Off**: nothing runs in the background.
+- **Off**: nothing runs in the background. Applying Off also stops previously opened
+  run-specific servers. Changing audience, detail, or sharing tools never changes this setting.
 
 The summary screen before each run shows the current status. Only one current-game
 endpoint can use port 47184 at a time; the summary says if it is unavailable.
 
-With streaming tools on, the live page has a **Stream setup** section: choose a
+With sharing tools on, the live page has a **Share setup** section: choose a
 format, preview the overlay on a transparency checkerboard (with demo data), and copy
 a URL for an OBS Browser Source at the size shown. Copied URLs always use real data;
 **Copy positioning URL** uses demo data so you can place the source without playing.
@@ -669,8 +711,7 @@ Overlays never show the player name and have a transparent background.
 The current-game view and the `.live-token` in the saves folder contain a local
 access token; do not share them. The results report itself remains a static
 snapshot and can be copied separately, but its local live links then need the
-accompanying view. For OBS URLs tied to a particular run, use **Live dashboard /
-streaming** in the game's pause menu; those URLs require that run's server to be
+accompanying view. For OBS URLs tied to a particular run, use **Share / live view** in the game's pause menu; those URLs require that run's server to be
 available.
 
 Command-line alternative: `python results_analysis.py saves`.

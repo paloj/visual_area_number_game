@@ -49,6 +49,7 @@ class Display:
         self.ui_font = pygame.font.Font(None, 26)
         self.clock = pygame.time.Clock()
         self.on_pause = None
+        self.deferred_pause = None
         self.advanced=DEFAULTS.copy()
         self.key_bindings=dict(DEFAULT_KEY_BINDINGS)
         self.timing=dict(sync_verified=False,frame_ms=None,timing_status='not_checked')
@@ -177,7 +178,17 @@ class Display:
                 return
             self.clock.tick(240)
 
+    def flush_deferred_pause(self):
+        # A pause during a peripheral question is recorded as a miss first, then shown.
+        pause, self.deferred_pause = self.deferred_pause, None
+        if pause is None:
+            return
+        if self.on_pause is None:
+            raise pause
+        self.on_pause(pause.open_report)
+
     def message(self, lines):
+        self.flush_deferred_pause()
         while True:
             try:
                 return self._message(lines)
@@ -202,6 +213,7 @@ class Display:
             self.clock.tick(120)
 
     def trial(self, target, exposure_ms, timeout_ms, phase, number):
+        self.flush_deferred_pause()
         while True:
             try:
                 return self._trial(target, exposure_ms, timeout_ms, phase, number)
@@ -244,7 +256,20 @@ class Display:
         while True:
             now = time.perf_counter()
             elapsed = (now-onset)*1000
-            for event in self.events():
+            try:
+                events = self.events()
+            except PauseGame as pause:
+                # Restarting would show the peripheral question again.
+                if target['kind'] != 'peripheral':
+                    raise
+                self.deferred_pause = pause
+                events = []
+                if outcome is None:
+                    outcome, rt = "paused", elapsed
+                    self.screen.blit(blank,(0,0));pg.display.flip()
+                    if actual is None:actual=(time.perf_counter()-onset)*1000
+                    break
+            for event in events:
                 if event.type != pg.KEYDOWN or outcome is not None:
                     continue
                 if elapsed >= timeout_ms:
@@ -508,12 +533,16 @@ def _run_once(args):
             path = Path(args.output) / (safe_name + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".json")
             save_session(path, session)
         from pause_menu import pause_session
-        from live_dashboard import restore_live_dashboard, start_current_dashboard
+        from live_dashboard import restore_live_dashboard, start_current_dashboard, stop_live_dashboards
         from advanced_settings import live_features_active, live_features_status
         from player_settings import load_app_settings
         app_settings=load_app_settings(Path(args.output)/'player_settings.json')
+        display.app_settings=app_settings
         display.live_features_enabled=live_features_active(app_settings)
         live_line=live_features_status(app_settings)
+        if not display.live_features_enabled:
+            stop_live_dashboards()
+            display.live_dashboard_url=None
         if path and session and display.live_features_enabled:
             try:current_live=start_current_dashboard(path)
             except (OSError,ValueError,EOFError) as error:
