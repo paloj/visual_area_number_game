@@ -1,0 +1,68 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "installer/**"
+      - "tools/**"
+      - "requirements.txt"
+      - "Start Game.*"
+      - "*.py"
+      - ".github/workflows/installer.yml"
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1" # weekly: catches upstream (PyPI/GitHub) changes
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install packaging
+      - run: python -m unittest test_installer -v
+
+  build:
+    needs: guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build installer zip
+        run: python tools/build_installer.py
+      - name: Static verification of every platform
+        run: python tools/verify_installer.py --static-only --zip "$(ls dist/VisualAreaGame-Setup-*.zip)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/VisualAreaGame-Setup-*.zip
+          retention-days: 14
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the real installer end to end
+        shell: bash
+        run: python tools/verify_installer.py --zip "$(ls dist/VisualAreaGame-Setup-*.zip)"

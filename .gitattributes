@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.command text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+installer/requirements.lock text eol=lf
+installer/runtimes.json text eol=lf

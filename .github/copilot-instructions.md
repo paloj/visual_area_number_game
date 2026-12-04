@@ -10,3 +10,8 @@
   ```
 
 - Single module, for example: `.venv\Scripts\python.exe -m unittest test_live_dashboard`
+
+## Installer
+
+- The shareable cross-platform installer is defined in [installer/SPEC.md](../installer/SPEC.md); read it before touching `installer/`, `tools/`, `requirements.txt`, `Start Game.*`, or adding a third-party import.
+- It must never break: after such changes run `.venv\Scripts\python.exe -m unittest test_installer` and `.venv\Scripts\python.exe tools\verify_installer.py` (must print `INSTALLER VERIFICATION PASSED`). CI (`.github/workflows/installer.yml`) verifies Windows, Linux and macOS.

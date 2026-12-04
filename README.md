@@ -8,6 +8,40 @@ See [the development roadmap](ROADMAP.md) for planned features and release targe
 The [competitor comparison](COMPETITOR_COMPARISON.md) documents related products,
 sources, and the proposed differentiation.
 
+## One-file installer (Windows, macOS, Linux)
+
+Build a single zip that installs on any supported computer with no Python and no
+internet connection:
+
+```powershell
+.\.venv\Scripts\python.exe tools\build_installer.py
+```
+
+This creates `dist\VisualAreaGame-Setup-<version>.zip` (about 190 MB). Share that
+zip; it bundles a pinned standalone Python 3.12 and the pinned `pygame-ce` and
+`resvg-py` wheels for Windows x64, macOS (Intel and Apple Silicon) and Linux
+(x86_64 and ARM64). The recipient extracts it and runs `Setup-Windows.bat`,
+`Setup-Mac.command` or `Setup-Linux.sh` (see `README-FIRST.txt` in the zip). Setup
+creates a local `.venv` from the bundled Python and installs the wheels offline with
+hash checking; if the bundled files do not fit the computer, it falls back to any
+installed Python 3.10+ and `requirements.txt`.
+
+- Pins live in `installer/requirements.lock` (wheel hashes) and
+  `installer/runtimes.json` (Python runtime checksums). Downloads are verified
+  against them. Refresh both with `tools\build_installer.py --relock` after
+  changing `requirements.txt` or to update Python, then rebuild.
+- `--platforms windows-x64` (or any subset of `windows-x64 linux-x64 linux-arm64
+  macos-x64 macos-arm64`) builds a smaller single-OS zip.
+- Building needs internet; downloads are cached in `dist/cache`.
+- Verify before sharing: `tools\verify_installer.py` builds the zip, checks all five
+  platforms statically, then runs the real setup for your OS offline, imports every
+  game module and launches the game. `python -m unittest test_installer` is the fast
+  guard. CI (`.github/workflows/installer.yml`) repeats the full check on Windows,
+  Linux (x64, ARM64) and macOS (Intel, Apple Silicon) and weekly. The full contract
+  for maintainers and AI agents is in [installer/SPEC.md](installer/SPEC.md).
+- macOS may block the downloaded `.command` file the first time (the build is not
+  signed): right-click it, choose Open, or run `sh Setup-Mac.command`.
+
 ## Install and run
 
 Windows and Linux use **pygame-ce (Pygame Community Edition)**, installed from
