@@ -163,12 +163,13 @@ class Display:
         return self.timing
 
     def release_keys(self):
-        # Drain pending presses and require release before another screen/trial.
-        while True:
-            self.events()
-            if not any(self.pg.key.get_pressed()):
-                return
-            self.clock.tick(240)
+      # Drain pending presses and require release before another screen/trial.
+      while True:
+        self.events()
+        pressed = self.pg.key.get_pressed()
+        if not any(pressed[i] for i in range(len(pressed))):
+          return
+        self.clock.tick(240)
 
     def message(self, lines):
         while True:
