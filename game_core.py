@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import statistics
+import time
 
 SCHEMA_VERSION = 1
 GRID = 9
@@ -557,6 +558,23 @@ def coverage_interior(footprint, columns, rows):
     return inside
 
 
+def replace_file(source, target, attempts=40, delay=0.05):
+    """os.replace that rides out brief locks.
+
+    On Windows the replace fails with PermissionError while another process (the
+    live dashboard server, a browser, an indexer or antivirus) has the target open.
+    Such locks last milliseconds, so retry before giving up.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay)
+
+
 def save_session(path, session):
     """JSON is authoritative; replace atomically before refreshing CSV."""
     path = Path(path)
@@ -566,14 +584,14 @@ def save_session(path, session):
         json.dump(session, stream, indent=2)
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    replace_file(temporary, path)
     csv_path = path.with_suffix(".csv")
     csv_temp = path.with_suffix(".csv.tmp")
     with csv_temp.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(session["trials"])
-    os.replace(csv_temp, csv_path)
+    replace_file(csv_temp, csv_path)
 
 
 def load_session(path):

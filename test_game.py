@@ -1,4 +1,5 @@
 import csv
+import os
 import random
 from collections import Counter
 from pathlib import Path
@@ -569,6 +570,28 @@ class StorageTests(unittest.TestCase):
             # The schedule survives another save, including unplayed positions.
             save_session(path, loaded)
             self.assertEqual(load_session(path)['schedule'], schedule)
+
+    def test_replace_file_retries_transient_lock(self):
+        from unittest.mock import patch
+        import game_core
+        real = os.replace
+        calls = []
+        def flaky(source, target):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError(5, 'Access is denied')
+            real(source, target)
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = Path(directory)/'a.tmp', Path(directory)/'a.json'
+            source.write_text('new')
+            with patch('game_core.os.replace', side_effect=flaky), patch('game_core.time.sleep'):
+                game_core.replace_file(source, target)
+            self.assertEqual(target.read_text(), 'new')
+            self.assertEqual(len(calls), 3)
+            source.write_text('x')
+            with patch('game_core.os.replace', side_effect=PermissionError), patch('game_core.time.sleep'):
+                with self.assertRaises(PermissionError):
+                    game_core.replace_file(source, target, attempts=3)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 """Small local preferences, separate from immutable session settings."""
 import json
-import os
 from pathlib import Path
+from game_core import replace_file
 from advanced_settings import (validate, DEFAULTS, validate_key_bindings, DEFAULT_KEY_BINDINGS,
                                APP_DEFAULTS, validate_app_settings)
 
@@ -61,5 +61,5 @@ def save_preferences(path,name,advanced,key_bindings=None,app=None,spacing=None)
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')
-    os.replace(temporary,path)
+    replace_file(temporary,path)
 
