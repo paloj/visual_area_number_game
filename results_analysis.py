@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 from datetime import datetime, timezone
 from advanced_settings import DEFAULTS
@@ -32,9 +33,13 @@ def compatibility(session):
     return json.dumps(data,sort_keys=True)
 
 
-def build_data(directory):
+def build_data(directory,base=None):
     runs=[]
+    base=Path(base) if base else Path(directory)
     for path,s in saved_runs(directory):
+        svg=path.with_suffix('.svg')
+        try:svg_link=Path(os.path.relpath(svg,base)).as_posix() if svg.exists() else None
+        except ValueError:svg_link=svg.resolve().as_uri() if svg.exists() else None
         rows=[]
         for r in measured_trials(s):
             try:
@@ -53,7 +58,7 @@ def build_data(directory):
                 from wall_break import board_state
                 cleared=len(board_state(s)[0])-1
             except (KeyError,ValueError,TypeError,ZeroDivisionError):pass
-        runs.append(dict(file=path.name,player=s.get('player','player'),date=s.get('created_at',''),
+        runs.append(dict(file=path.name,svg=svg_link,player=s.get('player','player'),date=s.get('created_at',''),
             mode=s.get('sampling','legacy'),status=s.get('status','unknown'),
             width=s.get('width',1),height=s.get('height',1),
             columns=s.get('columns',s.get('grid',9)),rows=s.get('rows',s.get('grid',9)),
@@ -67,7 +72,7 @@ def build_data(directory):
 def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     directory=Path(directory)
     output=Path(output) if output else directory/'results_analysis.html'
-    runs=build_data(directory)
+    runs=build_data(directory,output.parent)
     selected=next((i for i,run in enumerate(runs)
                    if selected_run is not None and run['file']==Path(selected_run).name),0)
     data=json.dumps(runs,ensure_ascii=True,allow_nan=False).replace('<','\\u003c')
@@ -86,9 +91,65 @@ def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     return output
 
 
+def serve(directory,port=8765):
+    """Serve the dashboard from a local process, rebuilding it whenever a save changed.
+
+    Browser refresh then shows current results without the game running.
+    """
+    from http.server import BaseHTTPRequestHandler,HTTPServer
+    from urllib.parse import unquote
+    directory=Path(directory)
+    cache={}
+    def page():
+        files=sorted(directory.glob('*.json'))
+        stamp=tuple((f.name,f.stat().st_mtime_ns,f.stat().st_size) for f in files)
+        if cache.get('stamp')!=stamp:
+            output=write_dashboard(directory)
+            cache.update(stamp=stamp,body=output.read_bytes())
+        return cache['body']
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def do_GET(self):
+            route=unquote(self.path.split('?')[0])
+            if route.endswith('.svg') and '/' not in route[1:] and '\\' not in route:
+                svg=directory/route[1:]
+                if svg.is_file():
+                    body=svg.read_bytes()
+                    self.send_response(200)
+                    self.send_header('Content-Type','image/svg+xml')
+                    self.send_header('Content-Length',str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:self.send_error(404)
+                return
+            if route not in ('/','/results_analysis.html'):
+                self.send_error(404);return
+            try:body=page()
+            except (OSError,ValueError):
+                self.send_error(503,'Saves are being written; refresh in a moment');return
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    return HTTPServer(('127.0.0.1',port),Handler)
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',nargs='?',default=str(Path(__file__).parent/'saves'))
     parser.add_argument('--output')
+    parser.add_argument('--serve',action='store_true',help='Serve a self-updating dashboard at http://127.0.0.1:8765/')
+    parser.add_argument('--port',type=int,default=8765)
     args=parser.parse_args()
-    print(write_dashboard(args.directory,args.output))
+    if args.serve:
+        import webbrowser
+        server=serve(args.directory,args.port)
+        url=f'http://127.0.0.1:{args.port}/'
+        print('Dashboard at',url,'(Ctrl+C to stop)')
+        webbrowser.open(url)
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+    else:
+        print(write_dashboard(args.directory,args.output))

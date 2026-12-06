@@ -767,6 +767,12 @@ def _run_once(args):
             svg, png = export_heatmaps(path, session)
             print("Heatmap:", svg.resolve())
             print("PNG:", png.resolve())
+            # The dashboard is a static snapshot; refresh it so reopening it shows this run's answers.
+            try:
+                from results_analysis import write_dashboard
+                write_dashboard(path.parent,selected_run=path,live_url=getattr(display,'live_dashboard_url',None))
+            except Exception as error:
+                print("Could not refresh results dashboard:",error)
     if return_to_menu:return 'main_menu'
 
 

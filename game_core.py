@@ -653,8 +653,9 @@ def write_heatmap(path, session):
     title = html.escape(str(session["player"]))
     if wall:title+=' — Wall Break / '+html.escape(session.get('wall_difficulty','easy').title())+' (visible-board game)'
     exposure = session.get("exposure_ms")
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="{canvas_height}" viewBox="0 0 1800 {canvas_height}">',
-             f'<rect width="1800" height="{canvas_height}" fill="#101827"/>',
+    pad = 48  # margin on every side; the viewBox-only root lets browsers scale and center the report
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-pad} {-pad} {1800+2*pad} {canvas_height+2*pad}" style="background:#101827">',
+             f'<rect x="{-pad}" y="{-pad}" width="{1800+2*pad}" height="{canvas_height+2*pad}" fill="#101827"/>',
              '<g font-family="Arial,sans-serif" fill="#edf2fa">',
              f'<text x="28" y="36" font-size="24">{title} — {status} results</text>',
              f'<text x="28" y="65" font-size="15">{progress_text(session)} · requested exposure {exposure or "not selected"} ms</text>']

@@ -17,6 +17,7 @@ body[data-play="false"] [data-feature="play"],body[data-measurement="false"] [da
 <label><input id="tools" type="checkbox"> Sharing tools</label></div></header>
 <main>
 <div class="focus"><strong id="focusTitle"></strong><p id="focusText"></p><div id="focusLinks"></div></div>
+<p><label>Showing run <select id="quickRun" aria-label="Switch run"></select></label> <a id="openSvg" hidden target="_blank" rel="noopener">Open saved heatmap (SVG) ↗</a> <small>Pick any saved run to view it; use the Runs page to combine several.</small></p>
 <details class="view-options"><summary>Customize this view</summary><p>These choices only change presentation. Tests, saved answers and live updates stay unchanged.</p>
 <label><input type="checkbox" data-override="play"> Game progress and records</label>
 <label><input type="checkbox" data-override="measurement"> Measurement summaries</label>
@@ -33,7 +34,7 @@ body[data-play="false"] [data-feature="play"],body[data-measurement="false"] [da
 <button id="compatible">Select compatible runs</button><button id="clear">Clear selection</button> <a href="#overview">View selected results →</a>
 <div class="scroll"><table><thead><tr><th>Select</th><th>Run</th><th>Status</th><th>Exposure</th><th>Measured</th><th>Peripheral</th><th>Active time / pauses</th><th data-min="detailed">File</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <section class="page" data-page="compare"><h2>Comparison by run</h2><p>All selected runs can be compared here even when their settings differ. Aggregate statistics and the heatmap require matching settings. Choose runs on the Runs page.</p><div class="scroll" id="comparison"></div></section>
-<section class="page" data-page="live"><h2>Live</h2><p>Watch your current game in a browser. These views follow whichever run is playing, and wait if the game has not started yet, so you can open one first and leave it open.</p>
+<section class="page" data-page="live"><h2>Live</h2><p class="focus"><strong>Needs the game or the results server.</strong> Start the game, or run <code>results_analysis.py --serve</code>, to use these live views. All other pages work from this file alone.</p><p>Watch your current game in a browser. These views follow whichever run is playing, and wait if the game has not started yet, so you can open one first and leave it open.</p>
 <div class="live-links"><a data-live="">Live dashboard</a><a data-live="heatmap">Live heatmap</a><a data-live="stats">Live stats</a></div>
 <p id="liveState"></p><p>The live views work on this computer only. This page is an offline snapshot, not live data. The switches above change this page; Customize &gt; Live in the game controls what starts with the game.</p>
 <div data-stream><h3>Sharing</h3><p>Set up an OBS Browser Source once with a preview and demo data. The same address follows every new game.</p><div class="live-links"><a data-live="" data-hash="setup">Open share setup</a></div><p>__LIVE_LINK__</p></div></section>
@@ -82,17 +83,21 @@ const [title,description,links]=focusCopy[ui.audience];$('focusTitle').textConte
 route()}
 const liveOn=hubPrefs.live_features!=='off';
 $('liveState').textContent=liveOn?'Live updates are enabled during runs. Sharing tools only control which setup options are shown.':'Live updates are off. Share setup and demo previews still work; enable live updates in Customize > Live to show current answers.';
-{const d=new Date(generated);$('pill').textContent='Results snapshot · '+(isNaN(d)?generated:d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'}))}
+{const d=new Date(generated);$('pill').textContent='Results snapshot · '+(isNaN(d)?generated:d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'}));$('pill').title='Saved results are embedded in this page, so it works without the game. It shows the saves as of this time; reopen it from the game, or use the results server, to refresh.'}
 $('audience').onchange=()=>{ui.audience=$('audience').value;ui.overrides={};applyUi()};
 $('level').onchange=()=>{ui.overrides.analysis=$('level').value!=='simple';ui.overrides.technical=$('level').value==='research';applyUi()};
 $('tools').onchange=()=>{ui.tools=$('tools').checked;applyUi()};
 for(const input of document.querySelectorAll('[data-override]'))input.onchange=()=>{ui.overrides[input.dataset.override]=input.checked;applyUi()};
 $('resetView').onclick=()=>{ui.overrides={};applyUi()};$('showAll').onclick=()=>{ui.overrides=Object.fromEntries(Object.keys(interfacePresets.standard).map(k=>[k,true]));applyUi()};
 window.addEventListener('hashchange',route);
+$('quickRun').onchange=e=>{if(e.target.value==='')return;selected.clear();selected.add(+e.target.value);render()};
 for(const p of [...new Set(runs.map(r=>r.player))]){let o=document.createElement('option');o.value=p;o.textContent=p;$('player').append(o)}
 function history(){ $('history').innerHTML=runs.map((r,i)=>$('player').value&&r.player!==$('player').value?'':`<tr><td><input aria-label="Select ${esc(runLabel(r))}" type="checkbox" data-index="${i}" ${selected.has(i)?'checked':''}></td><td>${esc(runLabel(r))}<br><small>${esc(r.player)}</small></td><td>${esc(r.status)}</td><td>${fmt(r.exposure)} ms</td><td>${r.trials.length}</td><td>${fmt(acc(clean(r.trials).filter(t=>t.kind==='peripheral')))}%</td><td>${fmt(r.seconds==null?null:r.seconds/60)} min / ${esc(r.pauses)}</td><td data-min="detailed">${esc(r.file)}</td></tr>`).join('');}
 function bestClear(run){const times=runs.filter(r=>r.mode==='wall_break'&&r.status==='complete'&&r.player===run.player&&r.group===run.group&&r.time_complete===true&&r.cleared===r.columns*r.rows-1&&Number.isFinite(r.seconds)&&r.seconds>0).map(r=>r.seconds);return times.length?Math.min(...times):null}
 function render(){history();const chosen=[...selected].map(i=>runs[i]);
+{const q=$('quickRun'),one=selected.size===1;
+q.innerHTML=(one?'':`<option value="">${selected.size?selected.size+' runs combined':'No run selected'}</option>`)+runs.map((r,i)=>`<option value="${i}">${esc(runLabel(r))} · ${esc(r.player)} · ${r.trials.length} answers</option>`).join('');
+q.value=one?String([...selected][0]):'';const link=$('openSvg'),svg=one?runs[[...selected][0]].svg:null;link.hidden=!svg;if(svg)link.href=encodeURI(svg)}
 $('comparison').innerHTML=table(['Run','Trials','Center %','Peripheral %','Correct peripheral mean ms','Flagged'],chosen.map(r=>{const t=clean(r.trials),p=t.filter(x=>x.kind==='peripheral');return [runLabel(r)+' · '+r.player,t.length,fmt(acc(t.filter(x=>x.kind==='center'))),fmt(acc(p)),fmt(avg(numeric(p.filter(x=>x.correct).map(x=>x.rt)))),r.trials.filter(x=>x.reliable===false).length]}));
 $('settings').innerHTML=chosen.length?table(['Run','Mode','Requested exposure','Mean recorded exposure','Grid','Spacing','Flagged','Unknown timing','File'],chosen.map(r=>[runLabel(r)+' · '+r.player,modeName(r.mode),r.exposure==null?'—':fmt(r.exposure)+' ms',fmt(avg(numeric(r.trials.map(t=>t.exposure))))+' ms',r.columns+' × '+r.rows,r.spacing??'—',r.trials.filter(t=>t.reliable===false).length,r.trials.filter(t=>t.reliable==null).length,r.file])):'<p>Select runs on the Runs page.</p>';
 for(const id of ['cards','map','difficulty','response','repeats','qualityNote'])$(id).innerHTML='';
