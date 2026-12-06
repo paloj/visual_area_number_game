@@ -825,3 +825,46 @@ questions appear only for Extend and Fill gaps. Switching games clears the actio
 selection. Up/down or the mouse wheel selects games; Tab cycles available actions,
 1-3 selects an action when not editing the question count, and Enter starts the
 chosen action. Selecting an action alone never starts a run.
+
+### Viewing results with the game closed
+
+Open `saves/results_analysis.html` in a browser to browse the saved snapshot,
+switch between runs, compare results, and open saved SVG heatmaps. No standalone
+results server is needed. The game regenerates this snapshot when leaving a run;
+`python results_analysis.py` can also regenerate it without launching the game.
+Refreshing the HTML alone shows its embedded snapshot; use the folder controls
+below to read newer JSON saves directly. Dedicated live answer updates require the game's separate live service and Live updates enabled.
+
+### Browser folder access and saved SVG reports
+
+Use **Open saves folder** in the dashboard to grant read-only access. **Refresh
+results** reloads saved runs without Python or a server, and **Auto refresh (3 s)**
+checks for new answers while the page is visible. This also works while the game
+is running; selection is preserved by filename. The browser never changes saves.
+
+Where supported, the folder handle is remembered in browser storage. A later
+visit may require clicking Refresh results to renew permission. If direct folder
+access is unavailable, the folder-selection fallback loads a snapshot; select the
+folder again for updates. Cancelled or denied access keeps the current results.
+**Use embedded results** restores the original snapshot and stops automatic refresh.
+
+The **Saved heatmap** page displays the selected run's SVG inside the dashboard,
+keeping navigation visible. Existing SVG contents are embedded when the HTML is
+generated, making the report portable (and increasing its file size). Folder
+refresh also reads new or changed SVGs. A saved SVG may lag behind the newest JSON
+answers; Overview always calculates its heatmap from the currently loaded answers.
+
+### Automatic connection while playing
+
+The results dashboard first tries the game's existing authenticated local live
+service. With an active run and **Live updates** enabled, opening or refreshing
+the dashboard reads saved runs through the game without requesting folder access.
+Auto refresh uses that connection first too. SVG reports are fetched only when
+needed. This is part of the existing game worker, not a standalone results server.
+
+When the game connection is unavailable, the last loaded or embedded results stay
+visible. A user-initiated offline refresh can request access to a remembered folder
+or open the folder picker. Background refresh never opens a permission prompt.
+The live worker stops when returning to the main menu or exiting; Live updates Off
+also disables this route. Browser/OS network policies may still restrict a local
+connection independently of folder permissions.

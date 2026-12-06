@@ -13,6 +13,36 @@ from live_dashboard import make_server
 
 
 class LiveDashboardRouteTests(unittest.TestCase):
+    def test_game_results_endpoint_is_authenticated_and_refreshes_svg_metadata(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'run.json'
+            path.write_text(json.dumps(dict(schema_version=1,trials=[],schedule=[],width=800,height=600)),encoding='utf-8')
+            server=make_server(path,token='test-token')
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            base=f'http://127.0.0.1:{server.server_port}'
+            try:
+                for route in ('/results','/result-svg?file=run.json'):
+                    with self.assertRaises(HTTPError) as error:urlopen(base+route)
+                    self.assertEqual(error.exception.code,403)
+                with urlopen(base+'/results?token=test-token') as response:
+                    data=json.load(response)
+                    self.assertEqual(response.headers['Access-Control-Allow-Origin'],'*')
+                self.assertEqual(data['runs'][0]['file'],'run.json')
+                self.assertIsNone(data['runs'][0]['svg_content'])
+                with urlopen(base+'/results?token=test-token&since='+data['version']) as response:
+                    self.assertTrue(json.load(response)['unchanged'])
+                path.with_suffix('.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+                with urlopen(base+'/results?token=test-token&since='+data['version']) as response:
+                    updated=json.load(response)
+                self.assertNotEqual(data['version'],updated['version'])
+                self.assertIsNotNone(updated['runs'][0]['svg_version'])
+                with urlopen(base+'/result-svg?token=test-token&file=run.json') as response:
+                    self.assertIn(b'<svg',response.read())
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(base+'/result-svg?token=test-token&file=../outside.json')
+                self.assertEqual(error.exception.code,400)
+            finally:server.shutdown();server.server_close()
+
     def test_current_endpoint_restarts_for_a_different_run(self):
         with TemporaryDirectory() as folder:
             directory = Path(folder)

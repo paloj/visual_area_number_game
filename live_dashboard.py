@@ -1,4 +1,5 @@
 """Loopback-only live report worker, isolated from the game's presentation loop."""
+import hashlib
 import json
 import multiprocessing
 import re
@@ -77,10 +78,35 @@ def make_server(path,port=0,token=None):
         def do_GET(self):
             parts=urlsplit(self.path)
             route=parts.path
-            if token is not None and (route!='/snapshot' or not secrets.compare_digest(
+            if token is not None and (route not in ('/snapshot','/results','/result-svg') or not secrets.compare_digest(
                     parse_qs(parts.query).get('token',[''])[0].encode('utf-8'),token.encode('utf-8'))):
                 self.send_error(403,'Invalid current live view token');return
             if route in PAGE_ROUTES:body=template;mime='text/html; charset=utf-8'
+            elif route=='/results' and token is not None:
+                try:
+                    files=sorted(p for p in path.parent.iterdir() if p.suffix in ('.json','.svg'))
+                    stamp=[(p.name,p.stat().st_mtime_ns,p.stat().st_size) for p in files]
+                    version=hashlib.sha256(json.dumps(stamp).encode()).hexdigest()
+                    if parse_qs(parts.query).get('since',[''])[0]==version:
+                        body=json.dumps(dict(version=version,unchanged=True)).encode()
+                    else:
+                        if cache.get('results_version')!=version:
+                            from results_analysis import build_data
+                            runs=build_data(path.parent,include_svg=False)
+                            for run in runs:
+                                svg=path.parent/Path(run['file']).with_suffix('.svg')
+                                run['svg_version']=str(svg.stat().st_mtime_ns) if svg.exists() else None
+                            cache.update(results_version=version,results_body=json.dumps(dict(version=version,runs=runs),allow_nan=False).encode())
+                        body=cache['results_body']
+                    mime='application/json'
+                except (OSError,ValueError,KeyError,TypeError):
+                    self.send_error(503,'Waiting for saved results');return
+            elif route=='/result-svg' and token is not None:
+                name=parse_qs(parts.query).get('file',[''])[0]
+                if not name or Path(name).name!=name or '/' in name or '\\' in name or not name.endswith('.json'):
+                    self.send_error(400,'Invalid run filename');return
+                try:body=(path.parent/Path(name).with_suffix('.svg')).read_bytes();mime='image/svg+xml'
+                except OSError:self.send_error(404);return
             elif route=='/snapshot':
                 try:
                     stat=path.stat();version=(stat.st_mtime_ns,stat.st_size)

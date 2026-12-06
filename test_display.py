@@ -102,7 +102,7 @@ class DisplayTests(unittest.TestCase):
             menu=PreviousRuns(self.display,directory)
             adaptive=dict(sampling='adaptive',status='paused',trial_budget=40,
                           trials=[dict(phase='measurement',kind='center')],schedule=[])
-            wall=dict(sampling='wall_break',status='paused',columns=3,rows=3,trials=[],schedule=[])
+            wall=dict(sampling='wall_break',status='paused',grid=3,columns=3,rows=3,trials=[],schedule=[])
             menu.runs=[(Path(directory)/'adaptive.json',adaptive),(Path(directory)/'wall.json',wall)]
             def click(box):menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=box.center))
             menu.draw();self.assertEqual(menu.amount.height,0);self.assertFalse(menu.can_start())

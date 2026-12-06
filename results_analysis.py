@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from advanced_settings import DEFAULTS
 from game_core import measured_trials, question_answer, question_text
 from previous_runs import saved_runs
-from live_dashboard import write_current_view
+from live_dashboard import write_current_view, current_token, CURRENT_PORT
 from player_settings import load_app_settings
 from interface_settings import INTERFACE_PRESETS
 
@@ -33,13 +33,15 @@ def compatibility(session):
     return json.dumps(data,sort_keys=True)
 
 
-def build_data(directory,base=None):
+def build_data(directory,base=None,include_svg=True):
     runs=[]
     base=Path(base) if base else Path(directory)
     for path,s in saved_runs(directory):
         svg=path.with_suffix('.svg')
         try:svg_link=Path(os.path.relpath(svg,base)).as_posix() if svg.exists() else None
         except ValueError:svg_link=svg.resolve().as_uri() if svg.exists() else None
+        try:svg_content=svg.read_text(encoding='utf-8') if include_svg and svg.exists() else None
+        except (OSError,UnicodeError):svg_content=None
         rows=[]
         for r in measured_trials(s):
             try:
@@ -58,7 +60,7 @@ def build_data(directory,base=None):
                 from wall_break import board_state
                 cleared=len(board_state(s)[0])-1
             except (KeyError,ValueError,TypeError,ZeroDivisionError):pass
-        runs.append(dict(file=path.name,svg=svg_link,player=s.get('player','player'),date=s.get('created_at',''),
+        runs.append(dict(file=path.name,svg=svg_link,svg_content=svg_content,player=s.get('player','player'),date=s.get('created_at',''),
             mode=s.get('sampling','legacy'),status=s.get('status','unknown'),
             width=s.get('width',1),height=s.get('height',1),
             columns=s.get('columns',s.get('grid',9)),rows=s.get('rows',s.get('grid',9)),
@@ -75,8 +77,11 @@ def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     runs=build_data(directory,output.parent)
     selected=next((i for i,run in enumerate(runs)
                    if selected_run is not None and run['file']==Path(selected_run).name),0)
-    data=json.dumps(runs,ensure_ascii=True,allow_nan=False).replace('<','\\u003c')
+    data=json.dumps(runs,ensure_ascii=True,allow_nan=False).replace('<',chr(92)+'u003c')
     template=Path(__file__).with_name('results_dashboard.html').read_text(encoding='utf-8')
+    template=template.replace('__FOLDER_SCRIPT__',Path(__file__).with_name('results_folder.js').read_text(encoding='utf-8'))
+    template=template.replace('__STIMULUS_DEFAULTS__',json.dumps(DEFAULTS))
+    template=template.replace('__GAME_RESULTS_URL__',f'http://127.0.0.1:{CURRENT_PORT}/results?token={current_token(directory)}')
     output.parent.mkdir(parents=True,exist_ok=True)
     write_current_view(directory,output.parent,output.name)
     prefs=json.dumps(load_app_settings(directory/'player_settings.json'))
@@ -91,65 +96,10 @@ def write_dashboard(directory, output=None, selected_run=None, live_url=None):
     return output
 
 
-def serve(directory,port=8765):
-    """Serve the dashboard from a local process, rebuilding it whenever a save changed.
-
-    Browser refresh then shows current results without the game running.
-    """
-    from http.server import BaseHTTPRequestHandler,HTTPServer
-    from urllib.parse import unquote
-    directory=Path(directory)
-    cache={}
-    def page():
-        files=sorted(directory.glob('*.json'))
-        stamp=tuple((f.name,f.stat().st_mtime_ns,f.stat().st_size) for f in files)
-        if cache.get('stamp')!=stamp:
-            output=write_dashboard(directory)
-            cache.update(stamp=stamp,body=output.read_bytes())
-        return cache['body']
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self,*args):pass
-        def do_GET(self):
-            route=unquote(self.path.split('?')[0])
-            if route.endswith('.svg') and '/' not in route[1:] and '\\' not in route:
-                svg=directory/route[1:]
-                if svg.is_file():
-                    body=svg.read_bytes()
-                    self.send_response(200)
-                    self.send_header('Content-Type','image/svg+xml')
-                    self.send_header('Content-Length',str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                else:self.send_error(404)
-                return
-            if route not in ('/','/results_analysis.html'):
-                self.send_error(404);return
-            try:body=page()
-            except (OSError,ValueError):
-                self.send_error(503,'Saves are being written; refresh in a moment');return
-            self.send_response(200)
-            self.send_header('Content-Type','text/html; charset=utf-8')
-            self.send_header('Cache-Control','no-store')
-            self.send_header('Content-Length',str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-    return HTTPServer(('127.0.0.1',port),Handler)
-
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',nargs='?',default=str(Path(__file__).parent/'saves'))
     parser.add_argument('--output')
-    parser.add_argument('--serve',action='store_true',help='Serve a self-updating dashboard at http://127.0.0.1:8765/')
-    parser.add_argument('--port',type=int,default=8765)
     args=parser.parse_args()
-    if args.serve:
-        import webbrowser
-        server=serve(args.directory,args.port)
-        url=f'http://127.0.0.1:{args.port}/'
-        print('Dashboard at',url,'(Ctrl+C to stop)')
-        webbrowser.open(url)
-        try:server.serve_forever()
-        except KeyboardInterrupt:pass
-    else:
-        print(write_dashboard(args.directory,args.output))
+    print(write_dashboard(args.directory,args.output))
