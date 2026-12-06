@@ -11,7 +11,7 @@ INTERFACE_PRESETS={
 PRESET_DETAILS=dict(standard='detailed',play='simple',research='research')
 APP_DEFAULTS=dict(interface_preset='standard',feature_overrides={},
                   live_features='auto',streaming_tools=False,detail_level='detailed',
-                  ui_scale='auto',size_suggestion_seen='')
+                  ui_scale='auto',size_suggestion_seen='',show_intro=True)
 LIVE_FEATURE_CHOICES=('auto','on','off')
 DETAIL_LEVELS=('simple','detailed','research')
 
@@ -28,6 +28,7 @@ def validate_app_settings(values):
     if isinstance(seen,str) and len(seen)<=20:result['size_suggestion_seen']=seen
     # Keep the existing storage key so saved sharing preferences remain compatible.
     if isinstance(values.get('streaming_tools'),bool):result['streaming_tools']=values['streaming_tools']
+    if isinstance(values.get('show_intro'),bool):result['show_intro']=values['show_intro']
     overrides=values.get('feature_overrides')
     if isinstance(overrides,dict):
         result['feature_overrides']={k:v for k,v in overrides.items()

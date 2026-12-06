@@ -98,6 +98,44 @@ class SamplingTests(unittest.TestCase):
 
 
 class AdaptiveTests(unittest.TestCase):
+    def test_v9_bounded_failure_probes_and_surrounding_edges(self):
+        from game_core import bounded_failure_region
+        columns,rows=105,43;middle=21*columns+52;failed=middle-3
+        stats={c:dict(n=0,successes=0,accuracy=None) for c in range(columns*rows)}
+        stats[failed]=dict(n=2,successes=0,accuracy=0)
+        outlier=23*columns+5;stats[outlier]=dict(n=2,successes=0,accuracy=0)
+        probes,edges,safe=bounded_failure_region(stats,columns,rows,10)
+        distance=lambda a,b:max(abs(a//columns-b//columns),abs(a%columns-b%columns))
+        self.assertTrue(probes);self.assertEqual(len(edges),8)
+        self.assertTrue(all(distance(c,failed)==2 for c in probes))
+        self.assertNotIn(outlier,safe)
+        stats[failed]['n']=6
+        probes,edges,safe=bounded_failure_region(stats,columns,rows,10)
+        self.assertEqual(max(distance(c,failed) for c in probes),4)
+        next_failed=failed-4;stats[next_failed]=dict(n=2,successes=0,accuracy=0)
+        extended,_,_=bounded_failure_region(stats,columns,rows,10)
+        self.assertIn(next_failed-2,extended)
+        self.assertNotIn(next_failed-5,extended)
+
+    def test_v9_long_run_stays_bounded_and_samples_failure_edges(self):
+        from game_core import bounded_failure_region
+        session=self.session();session['adaptive_version']=9
+        categories=Counter();furthest=0
+        for i in range(300):
+            stats=cell_stats(session)
+            _,_,safe=bounded_failure_region(stats,session['columns'],session['rows'],session['repeats'])
+            pair=adaptive_pair(session)
+            self.assertTrue(pair);self.assertEqual(pair,adaptive_pair(session))
+            target=pair[1];self.assertIn(target['cell'],safe)
+            categories[target['sampling']]+=1
+            dx,dy=target['x']-1720,target['y']-720
+            furthest=max(furthest,max(abs(dx),abs(dy)))
+            # A failed ring surrounded by good areas must remain crossable.
+            self.answer_pair(session,pair,not 48<=max(abs(dx),abs(dy))<=144)
+        self.assertGreater(categories['failure_edge'],0)
+        self.assertGreater(categories['beyond_failure'],0)
+        self.assertGreater(furthest,144)
+
     def test_v8_probes_beyond_all_failed_nearby_locations(self):
         from game_core import adaptive_targets
         session=self.session();session.update(adaptive_version=8)
@@ -486,7 +524,7 @@ class StorageTests(unittest.TestCase):
             self.assertTrue(all(t['a'] >= 0 and t['b'] >= 0 and t['a']+t['b'] <= 9
                                 and t['zero_symbol']=='Z' for t in finished['trials']))
             self.assertEqual(finished['question_pool'],'answer_balanced_z_v2')
-            self.assertEqual(finished['adaptive_version'],8)
+            self.assertEqual(finished['adaptive_version'],9)
             self.assertTrue(all(t['a']+t['b']>=1 for t in finished['trials']))
             for phase,kind in [('practice','center'),('measurement','center'),('measurement','peripheral')]:
                 subset=[t for t in finished['trials'] if t['phase']==phase and (phase=='practice' or t['kind']==kind)]

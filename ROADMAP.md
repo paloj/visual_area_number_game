@@ -1,6 +1,6 @@
 # Development roadmap
 
-Updated: 2026-11-29
+Updated: 2026-12-06
 
 ## Product direction
 
@@ -171,6 +171,40 @@ what changed, what was measured reliably, and which regions need more evidence.
 
 **Completion check:** a new player can start an appropriate session, understand the
 result, and choose a useful next action without external instructions.
+
+### Optional spoken-number input - future experiment
+
+Planning only; not part of the next milestone. Prototype in Python first as an
+opt-in experimental Wall Break option. Keyboard input remains the default.
+
+- [ ] Prototype offline recognition of spoken answers 1-9, with explicit language
+  and microphone selection, an input-level meter, and a say-each-number setup check.
+- [ ] Evaluate [Vosk](https://alphacephei.com/vosk/) or another small-vocabulary
+  recognizer. No dependency is selected yet; benchmark digit accuracy, latency,
+  language support, packaging, and model licensing on Windows and Linux.
+- [ ] Run audio capture and recognition separately from rendering; verify that
+  recognition does not destabilize refresh-aligned exposure timing.
+- [ ] Keep keyboard fallback available and retain Space for "couldn't tell"
+  initially. Record the input method used for each answer.
+- [ ] Tie audio and recognition results to their originating trial. Prevent late
+  or duplicate results from answering another question, including across pauses,
+  focus changes, and resume.
+- [ ] Record speech-onset and recognition-completion timestamps separately, with
+  clear timing definitions and limitations. Keep speech and keyboard response-time
+  comparisons and records separate.
+- [ ] Record recognition quality and ambiguous/unrecognized responses separately
+  from ordinary wrong answers. Define their scoring and heatmap treatment;
+  confidence alone cannot detect every recognition error.
+- [ ] Test accents, microphones, room noise, background speech, and commentary
+  while sharing gameplay. Measure substitutions, false activations, missed answers,
+  delay, and comfort during long sessions.
+- [ ] Record recognizer/model version and spoken language for interpretable results
+  and save/resume. Make microphone use explicit; do not retain raw audio by default.
+
+**Decision gate:** define acceptance criteria before testing. Expand beyond the
+Wall Break experiment only after recognition errors and timing effects are measured
+and acceptable for the intended use. Research comparisons require separate
+validation; a working voice-control demo does not establish keypad equivalence.
 
 ## Phase 4 — Additional tasks and training validation
 

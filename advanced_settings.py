@@ -5,7 +5,7 @@ DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
               fixation_size_px=5,
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
-              auto_pause_every=48,operations="+")
+              auto_pause_every=48,operations="+",delay_mode="fixed",delay_ms=500)
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
         ('calibration_radius_px','Calibration distance (pixels)'),
@@ -16,14 +16,15 @@ FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('wall_crack_hex','Wall break crack #RRGGBB'),
         ('wall_crack_opacity','Crack opacity % (0 hidden, 100 solid)'),
         ('viewing_distance_cm','Viewing distance (cm, optional)'),
-        ('monitor_width_cm','Visible screen width (cm, optional)')]
+        ('monitor_width_cm','Visible screen width (cm, optional)'),
+        ('delay_ms','Fixed delay before question (ms)')]
 
 
 def validate(values):
     result={**DEFAULTS,**values}
     for key,lo,hi in [('calibration_min_ms',1,150),('minimum_frames',1,10),
                        ('calibration_radius_px',16,1000),('font_size',16,256),('fixation_size_px',2,200),
-                       ('wall_crack_opacity',0,100),('auto_pause_every',0,500)]:
+                       ('wall_crack_opacity',0,100),('auto_pause_every',0,500),('delay_ms',0,5000)]:
         try:result[key]=int(result[key])
         except (ValueError,TypeError):raise ValueError(f'{dict(FIELDS)[key]} must be a whole number.')
         if not lo<=result[key]<=hi:raise ValueError(f'{dict(FIELDS)[key]}: enter {lo}-{hi}.')
@@ -41,11 +42,18 @@ def validate(values):
             if not 1<=number<=500:raise ValueError('Physical dimensions must be between 1 and 500 cm.')
             result[key]=number
         else:result[key]=''
+    if result['delay_mode'] not in ('auto','fixed'):
+        raise ValueError('Question delay mode must be Auto or Fixed.')
     operations=str(result['operations']).replace(' ','')
     if not operations or any(op not in '+-*/' for op in operations):
         raise ValueError('Select at least one arithmetic operation.')
     result['operations']=''.join(op for op in '+-*/' if op in operations)
     return result
+
+
+def question_delay_ms(settings, exposure_ms):
+    """Auto follows planned exposure; legacy sessions retain the 500 ms pause."""
+    return 2*exposure_ms if settings.get('delay_mode','fixed')=='auto' else settings.get('delay_ms',500)
 
 
 KEY_ACTIONS=[(f'answer_{n}',f'Answer {n}') for n in range(1,10)]+[('pause','Pause'),('heatmap','Heatmap')]
@@ -92,9 +100,9 @@ class AdvancedMenu:
         self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={};self.tab='Appearance'
 
-    tabs = ('Interface','Appearance','Timing','Questions','Display','Controls','Live')
+    tabs = ('Interface','Appearance','Timing','Questions','Pacing','Display','Controls','Live')
     tab_fields = {'Appearance': FIELDS[4:11], 'Timing': FIELDS[:4],
-                  'Questions': [], 'Display': FIELDS[11:], 'Controls': [], 'Live': [], 'Interface': []}
+                  'Questions': [], 'Display': FIELDS[11:13], 'Pacing': FIELDS[13:], 'Controls': [], 'Live': [], 'Interface': []}
     app_rows = (('live_features','Live updates',LIVE_FEATURE_CHOICES,
                  'Auto / On updates live views during runs. Off stops all live workers.'),
                 ('streaming_tools','Sharing tools',(False,True),
@@ -145,7 +153,7 @@ class AdvancedMenu:
         left,top=(d.width-s(900))//2,max(s(8),(d.height-s(620))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
-        label('CUSTOMIZE',left,top)
+        label(getattr(self,'title','CUSTOMIZE'),left,top)
         label('Interface choices change menus only. Test settings stay the same.',left,top+s(36),(160,178,200))
         self.buttons={};self.boxes={}
         tab_width=s(900)//len(self.visible_tabs())
@@ -188,6 +196,17 @@ class AdvancedMenu:
                 box=pg.Rect(left+i*s(460),top+s(410),s(440),s(40));self.buttons[key]=box
                 pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6));label(title,box.x+s(12),box.y+s(10))
             label('Sharing and live updates stay independent in the Live tab.',left,top+s(470),(160,178,200))
+            box=pg.Rect(left,top+s(510),s(900),s(42));self.buttons['show_intro']=box
+            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+            label(('[x] ' if self.app['show_intro'] else '[ ] ')+'Show pre-game instructions (new and continued games)   [I]',box.x+s(12),box.y+s(10))
+        if self.tab=='Pacing':
+            box=pg.Rect(left,top+s(255),s(900),s(42));self.buttons['delay_mode']=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            label('Delay mode: '+self.values['delay_mode'].title()+'   [M]',box.x+s(12),box.y+s(10))
+            label('Auto: twice the planned exposure (150 ms -> 300 ms; 250 ms -> 500 ms).',left,top+s(325))
+            label('Fixed: use the delay above, from 0 to 5000 ms. Auto ignores this value.',left,top+s(365))
+            label('Applies before every question, including calibration. Exposure stays unchanged.',left,top+s(405))
+            label('Key release, saving and display synchronization can add time.',left,top+s(445),(160,178,200))
         if self.tab=='Questions':
             label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+s(145))
             for i,(op,name) in enumerate(zip('+-*/',('Addition +','Subtraction -','Multiplication ×','Division ÷'))):
@@ -254,6 +273,8 @@ class AdvancedMenu:
                     elif key=='preset':
                         presets=list(INTERFACE_PRESETS)
                         self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+                    elif key=='delay_mode':self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
+                    elif key=='show_intro':self.app['show_intro']=not self.app['show_intro']
                     elif key=='ui_scale':self.cycle_ui_scale()
                     elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
                     elif key=='reset_features':self.app['feature_overrides']={}
@@ -272,9 +293,11 @@ class AdvancedMenu:
                 tabs=self.visible_tabs()
                 self.select_tab(tabs[(tabs.index(self.tab)+1)%len(tabs)] if self.tab in tabs else 'Interface')
             elif event.key==pg.K_k:self.open_key_mappings()
+            elif self.tab=='Pacing' and event.key==pg.K_m:self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
             elif self.tab=='Interface' and event.key==pg.K_p:
                 presets=list(INTERFACE_PRESETS)
                 self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+            elif self.tab=='Interface' and event.key==pg.K_i:self.app['show_intro']=not self.app['show_intro']
             elif self.tab=='Interface' and event.key==pg.K_u:self.cycle_ui_scale()
             elif self.tab=='Interface' and pg.K_1<=event.key<=pg.K_4:
                 self.cycle_override(list(FEATURE_LABELS)[event.key-pg.K_1])

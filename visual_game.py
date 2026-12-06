@@ -14,13 +14,21 @@ from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
                        make_schedule, measured_trials, question, save_session,
                        write_heatmap, export_heatmaps, question_text, session_question, QuitGame, PauseGame, ReturnToMenu)
 from sampling_modes import whole_screen_plan, whole_screen_schedule
-from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label
+from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label, question_delay_ms
 from player_settings import load_key_bindings, load_app_settings
 from timing import display_metadata, assess_refresh, exposure_plan, trial_quality
 from ui_scale import resolve_scale, scaled
 
 PRACTICE_DURATIONS = [1000, 750, 500, 350, 250, 150]
 PRACTICE_COUNT = 10
+
+
+def show_intro(display, lines, preferences_path):
+    """Optional startup summary; practice, breaks and result messages stay visible."""
+    if not getattr(display,'app_settings',{}).get('show_intro',True):return
+    display.intro_preferences_path=preferences_path
+    try:display.message(lines)
+    finally:display.intro_preferences_path=None
 
 
 class Display:
@@ -220,13 +228,37 @@ class Display:
             surface = self.ui_font.render(line, True, (225, 232, 243))
             self.screen.blit(surface, surface.get_rect(
                 center=(self.width // 2, self.height // 2 + (i-len(lines)/2)*self.px(34))))
-        self.pg.display.flip()
-        while True:
-            if any(e.type == self.pg.KEYDOWN and e.key == self.pg.K_SPACE
-                   for e in self.events()):
-                self.release_keys()
-                return
-            self.clock.tick(120)
+        pg=self.pg
+        intro_path=getattr(self,'intro_preferences_path',None)
+        checkbox=pg.Rect(self.px(20),self.height-self.px(50),self.width-self.px(40),self.px(36))
+        def draw_checkbox():
+            pg.draw.rect(self.screen,rgb(self.advanced['background_hex']),checkbox)
+            checked=not self.app_settings.get('show_intro',True)
+            text=('[x] ' if checked else '[ ] ')+"Don't show again   [I]  (restore in Customize > Interface)"
+            self.screen.blit(self.small_font.render(text,True,(225,232,243)),checkbox.topleft)
+            pg.display.flip()
+        visible=pg.mouse.get_visible()
+        try:
+            if intro_path is not None:
+                pg.mouse.set_visible(True)
+                draw_checkbox()
+            pg.display.flip()
+            while True:
+                for e in self.events():
+                    if intro_path is not None and ((e.type==pg.KEYDOWN and e.key==pg.K_i) or
+                            (e.type==pg.MOUSEBUTTONDOWN and e.button==1 and checkbox.collidepoint(e.pos))):
+                        from player_settings import load_preferences, save_preferences
+                        self.app_settings['show_intro']=not self.app_settings.get('show_intro',True)
+                        prefs=load_preferences(intro_path)
+                        save_preferences(intro_path,prefs.get('name','player'),prefs,
+                                         prefs.get('key_bindings'),self.app_settings)
+                        draw_checkbox()
+                    if e.type==pg.KEYDOWN and e.key==pg.K_SPACE:
+                        self.release_keys()
+                        return
+                self.clock.tick(120)
+        finally:
+            pg.mouse.set_visible(visible)
 
     def trial(self, target, exposure_ms, timeout_ms, phase, number):
         self.flush_deferred_pause()
@@ -253,7 +285,8 @@ class Display:
         self.release_keys()
         self.screen.blit(blank,(0,0))
         pg.display.flip()
-        end = time.perf_counter() + .5
+        delay_ms=question_delay_ms(self.advanced,plan['planned_exposure_ms'])
+        end = time.perf_counter() + delay_ms/1000
         while time.perf_counter() < end:
             self.events()  # Responses before onset are ignored.
             self.clock.tick(240)
@@ -321,7 +354,8 @@ class Display:
                     timing_mode='frame_counted' if frames else 'software_timer',
                     present_intervals_ms=[round(v,4) for v in intervals],
                     input_poll_bound_ms=self.timing.get('frame_ms') if frames else None,
-                    question_text=shown_question,
+                    question_text=shown_question,pre_question_delay_ms=delay_ms,
+                    delay_mode=self.advanced.get('delay_mode','fixed'),
                     actual_exposure_ms=round(actual, 3), response=response,
                     outcome=outcome, correct=outcome == "answer" and
                     response == question_answer(target), response_ms=round(rt, 3))
@@ -433,10 +467,10 @@ def _run_once(args):
         if session.get('sampling')=='wall_break' and session.get('wall_break_version',2)<3:
             session['wall_break_version']=3
             session['wall_revival_after_answers']=len(measured_trials(session))
-        if session.get('adaptive_version') in (5,6,7) and session.get('sampling')=='adaptive' and session.get('sampling_mode')!='fill_gaps':
-            session.setdefault('sampler_changes',[]).append(dict(from_version=session['adaptive_version'],to_version=8,
-                after_measured_answers=len(measured_trials(session)),reason='Reduce predictable regional and local clustering'))
-            session['adaptive_version']=8
+        if session.get('adaptive_version') in (5,6,7,8) and session.get('sampling')=='adaptive' and session.get('sampling_mode')!='fill_gaps':
+            session.setdefault('sampler_changes',[]).append(dict(from_version=session['adaptive_version'],to_version=9,
+                after_measured_answers=len(measured_trials(session)),reason='Bound failure probes to 2-4 cells and sample failed-patch edges'))
+            session['adaptive_version']=9
     display = None
     wall_timer=None
     current_live=None
@@ -528,13 +562,13 @@ def _run_once(args):
                            width=display.width, height=display.height,
                            grid=args.grid, repeats=args.repeats, seed=seed,
                            font_size=advanced['font_size'], advanced=advanced,
-                           timing_version=1, fixation_ms=500, timeout_ms=args.timeout * 1000,
+                           timing_version=1, fixation_ms=advanced['delay_ms'] if advanced['delay_mode']=='fixed' else None, timeout_ms=args.timeout * 1000,
                            exposure_ms=(args.exposure_ms or 150) if args.skip_practice else None,
                            practice_skipped=args.skip_practice,
                            calibration_version=5,
                            status="measurement" if args.skip_practice else "practice", schedule=schedule,
                            sampling=args.sampling, **geometry,
-                           adaptive_version=8, question_pool="answer_balanced_z_v2", zero_symbol="Z",
+                           adaptive_version=9, question_pool="answer_balanced_z_v2", zero_symbol="Z",
                            sampling_preference=getattr(args,'sampling_preference','balanced'),
                            expansion_pace=getattr(args,'expansion_pace','balanced'),
                            trial_budget=args.questions if args.sampling in ("adaptive","whole_screen","wall_break") else len(schedule),
@@ -625,7 +659,7 @@ def _run_once(args):
         else:
             breaks=f'; break every {auto_pause_every}' if auto_pause_every else ''
             budget_line=f'Up to {trial_budget(session)} questions, alternating center and peripheral{breaks}.'
-        display.message([
+        show_intro(display,[
             'Visual area number game',
             timing_note,
             live_line,
@@ -639,7 +673,7 @@ def _run_once(args):
             f'Answer with 0-9. {zero_note} Space = couldn\'t tell.',
             '',
             f'{pause_key} pauses (also automatic when you switch away). {heatmap_key} opens the heatmap. Esc returns to the menu.',
-            'Press Space to begin or resume.'])
+            'Press Space to begin or resume.'],Path(args.output)/'player_settings.json')
         if session["exposure_ms"] is None and not practice(display, session, path):
             return
         display.calibration_active=False

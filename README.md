@@ -741,7 +741,17 @@ Initial visibility follows **Customize > Interface**, and sharing follows **Cust
 The browser remembers local overrides. Choosing Share emphasizes sharing options
 but does not enable sharing tools or start a live server; use the separate switches.
 
+Pre-game instructions for new and continued games have a **Don't show again**
+checkbox (keyboard: **I**). Restore them with **Customize > Interface > Show
+pre-game instructions**. This preference does not hide calibration, break, or
+completion messages and does not change test settings.
+
 #### Live views and sharing
+
+The live heatmap has an **Auto zoom** checkbox. It fits the tested peripheral area
+with a small margin and keeps the center marker visible. The view expands as new
+locations are tested; turn it off to see the full screen. Share and overlay URLs
+include this choice. With no peripheral answers yet, the full screen is shown.
 
 The accompanying `live_current.html` follows the current run rather than the
 selected saved result. Open it (or its heatmap or stats view) before a game starts
@@ -773,3 +783,45 @@ accompanying view. For OBS URLs tied to a particular run, use **Share / live vie
 available.
 
 Command-line alternative: `python results_analysis.py saves`.
+
+### Bounded adaptive failure exploration
+
+Adaptive sampler v9 keeps exposure fixed and probes 2-4 grid cells around repeated
+failures. Two observations allow two-cell steps; additional failures can allow
+three or four. Dedicated neighboring-cell repeats help trace the sides and inner
+edge of a difficult patch. New local evidence enables gradual further exploration,
+including good areas beyond failed regions. Isolated legacy outliers do not anchor
+new probes. Failed regions are task-specific results, not diagnosed blind spots.
+Resuming ordinary adaptive runs using versions 5-8 records an upgrade to v9;
+Wall Break, whole-screen sampling, and gap-filling runs keep their existing rules.
+
+### Delay before each question
+
+**Customize > Pacing** offers **Fixed** (0-5000 ms, default 500 ms) and **Auto**.
+Auto uses twice the upcoming question's refresh-aligned planned exposure: for
+example, 150 ms gives 300 ms, and 250 ms gives 500 ms. The fixed value is retained
+but ignored in Auto. Calibration follows the same policy as its exposure changes.
+This controls the fixation period; key release, saving, feedback, and display
+synchronization can add time after an answer. Exposure itself does not change.
+Settings persist for new games and are saved with each run; continuing an older
+run keeps its original fixed 500 ms delay. Each new trial records its configured
+delay, and analysis separates runs with different pacing policies.
+
+### Pause-menu development controls
+
+**Pause > Debug / Testing** changes the current run's question pacing between
+Auto (2 x planned exposure) and Fixed (0-5000 ms). Apply takes effect for upcoming
+questions; Cancel leaves the run unchanged. Exposure and global Customize defaults
+stay unchanged. The saved run retains each pacing change with its previous/new
+values and completed-answer count. Reports label these runs **[timing changed]**
+and keep them separate from runs with unchanged settings, even if pacing is later
+restored to its original value. Resume keeps the latest saved pacing.
+
+### Selecting a previous run
+
+The continue menu uses three steps: select a saved game, choose an available
+Continue / Extend / Fill gaps action, then press **Start**. Additional measured
+questions appear only for Extend and Fill gaps. Switching games clears the action
+selection. Up/down or the mouse wheel selects games; Tab cycles available actions,
+1-3 selects an action when not editing the question count, and Enter starts the
+chosen action. Selecting an action alone never starts a run.

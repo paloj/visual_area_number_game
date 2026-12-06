@@ -54,7 +54,7 @@ const clean=a=>$('quality').checked?a.filter(r=>r.reliable!==false):a;
 const fmtTime=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const modeNames={wall_break:'Wall Break',adaptive:'Adaptive',whole_screen:'Whole screen',uniform:'Uniform',legacy:'Legacy'};
 const modeName=m=>modeNames[m]||m;
-function runLabel(r){const d=new Date(r.date),when=isNaN(d)?r.date:d.toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});return `${when} · ${modeName(r.mode)}${r.exposure==null?'':' · '+fmt(r.exposure,0)+' ms'}`}
+function runLabel(r){const d=new Date(r.date),when=isNaN(d)?r.date:d.toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});return `${when} · ${modeName(r.mode)}${r.timing_changes?.length?' [timing changed]':''}${r.exposure==null?'':' · '+fmt(r.exposure,0)+' ms'}`}
 function table(headers,rows){return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
 const levels=['simple','detailed','research'],pages=['overview','runs','compare','live','data'];
 const interfacePresets=__INTERFACE_PRESETS__;

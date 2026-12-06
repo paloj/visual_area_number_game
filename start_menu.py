@@ -63,6 +63,8 @@ class StartMenu:
         self.display.key_bindings=self.key_bindings
         self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
                            questions=str(args.questions), spacing=str(args.spacing))
+        if args.spacing==DEFAULT_STIMULUS['spacing'] and 'spacing' in remembered:
+            self.values['spacing']=str(remembered['spacing'])
         self.skip_practice = args.skip_practice
         self.advanced={**DEFAULTS,**getattr(args,'advanced',{})}
         if args.name in ('player','',None):self.values['name']=remembered.get('name','player')
@@ -73,6 +75,8 @@ class StartMenu:
         self.preference = getattr(args,'sampling_preference','balanced')
         self.pace = getattr(args,'expansion_pace','balanced')
         self.wall_difficulty = getattr(args,'wall_difficulty','easy')
+        # Geometry validation must use the same saved stimulus font as the game.
+        if hasattr(display,'configure'):display.configure(self.advanced)
         sizes = stimulus_sizes(display.font,self.advanced)
         self.text_size = max(w for w,h in sizes), max(h for w,h in sizes)
         self.active = 'name'
@@ -313,7 +317,8 @@ class StartMenu:
         d=self.display
         self.app_settings={**self.app_settings,'size_suggestion_seen':screen_key(d.width,d.height)}
         d.app_settings=self.app_settings
-        save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings)
+        save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings,
+                         spacing=int(self.values['spacing']) if self.values['spacing'].isdigit() else None)
 
     def submit(self):
         try:
@@ -336,7 +341,7 @@ class StartMenu:
             if self.mode=='wall_break':
                 settings['wall_difficulty']=self.wall_difficulty
                 settings.pop('questions',None)
-            save_preferences(self.preferences_path,settings['name'],self.advanced,self.key_bindings)
+            save_preferences(self.preferences_path,settings['name'],self.advanced,self.key_bindings,spacing=settings['spacing'])
             self.result=settings
         except ValueError as error:
             self.error = str(error)

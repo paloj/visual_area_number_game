@@ -291,6 +291,31 @@ def adaptive_targets(session, chosen, sampling, rng, peripheral_count):
     return pair
 
 
+def bounded_failure_region(stats, columns, rows, repeats):
+    """Connected observations support short probes; legacy isolated outliers do not."""
+    middle=rows//2*columns+columns//2
+    def around(cell, radius):
+        r,c=divmod(cell,columns)
+        return {y*columns+x for y in range(max(0,r-radius),min(rows,r+radius+1))
+                for x in range(max(0,c-radius),min(columns,c+radius+1))}
+    measured={c for c,v in stats.items() if v['n']} | {middle}
+    connected={middle};pending=[middle];safe=set()
+    while pending:
+        nearby=around(pending.pop(),4);safe.update(nearby)
+        added=(nearby & measured)-connected
+        connected.update(added);pending.extend(sorted(added))
+    failed={c for c in connected-{middle} if stats[c]['n']>=2 and stats[c]['accuracy']<.5}
+    probes=set();edges=set()
+    for cell in sorted(failed):
+        # Two observations allow two-cell steps; more evidence permits up to four.
+        radius=min(4,2+(stats[cell]['n']-2)//2)
+        ring=around(cell,1)-{cell}
+        edges.update(c for c in ring if c!=middle and stats[c]['n']<min(3,repeats))
+        probes.update(c for c in around(cell,radius)-around(cell,1) if c!=middle and
+                      (stats[c]['n']==0 or stats[c]['n']==1))
+    return probes,edges,safe
+
+
 def choose_frontier_v3(session, stats, rng):
     """60% outward/confirmation, 30% uncertain edges, 10% interior checks.
 
@@ -368,7 +393,7 @@ def choose_frontier_v3(session, stats, rng):
     if efficient:interior-=settled
     groups={'outward':outward,'edge_repeat':uncertain,'interior_check':interior,'discovery':discovery}
     probes=set()
-    if session.get('adaptive_version',1)>=8 and session.get('sampling_mode')!='fill_gaps':
+    if session.get('adaptive_version',1)==8 and session.get('sampling_mode')!='fill_gaps':
         failed={c for c,v in stats.items() if c!=middle and v['n']>=2 and v['successes']==0}
         if failed:
             # Failures are observations at points, not walls. Alternate local
@@ -385,7 +410,11 @@ def choose_frontier_v3(session, stats, rng):
                                     for c in range(max(0,fc-4),min(columns,fc+5)))
             near=probes & local_region
             if near and rng.random()<.75:probes=near
+    failure_edges=set();safe_region=None
+    if session.get('adaptive_version',1)>=9 and session.get('sampling_mode')!='fill_gaps':
+        probes,failure_edges,safe_region=bounded_failure_region(stats,columns,rows,session['repeats'])
     groups['beyond_failure']=probes
+    groups['failure_edge']=failure_edges
     if session.get('adaptive_version',1)>=4:
         tested={c for c,v in stats.items() if v['n']} | {middle}
         footprint=set(session.get('refinement_footprint',tested))
@@ -427,6 +456,11 @@ def choose_frontier_v3(session, stats, rng):
         slot=len(records)%10
         wanted='outward' if slot<6 else 'edge_repeat' if slot<9 else 'interior_check'
         order=(wanted,'outward','edge_repeat','interior_check')
+    if failure_edges and session.get('sampling_mode')!='fill_gaps':
+        if slot==18 or not any(groups[name] for name in order):
+            order=('failure_edge',)+tuple(name for name in order if name!='failure_edge')
+    if safe_region is not None:
+        groups={name:cells & safe_region for name,cells in groups.items()}
     if session.get('adaptive_version',1)>=8 and session.get('sampling_mode')!='fill_gaps':
         def quadrant(c):
             r,c=divmod(c,columns)
@@ -434,14 +468,15 @@ def choose_frontier_v3(session, stats, rng):
         active_names=list(dict.fromkeys(order))
         # Reserved exploration slots may cross a failed patch. Spatial cooldown
         # still applies, but successful areas cannot consume these slots instead.
-        if order[0]=='beyond_failure' and groups['beyond_failure']:
-            active_names=['beyond_failure']
+        if order[0] in ('beyond_failure','failure_edge') and groups[order[0]]:
+            active_names=[order[0]]
         available=set().union(*(groups[name] for name in active_names))
         represented={quadrant(c) for c in available}
         # Do not force exploration across known failures. Revisit actual measured
         # positions in otherwise absent regions, with the normal repeat ceiling.
         checks={c for c,v in stats.items() if c!=middle and 0<v['n']<session['repeats']
-                and quadrant(c) not in represented} if active_names!=['beyond_failure'] else set()
+                and quadrant(c) not in represented} if active_names not in (['beyond_failure'],['failure_edge']) else set()
+        if safe_region is not None:checks &= safe_region
         groups['regional_check']=checks
         order=tuple(active_names)+('regional_check',)
         available|=checks
@@ -482,10 +517,13 @@ def choose_frontier_v3(session, stats, rng):
     elif category=='edge_repeat':
         def priority(c):
             return abs(stats[c]['accuracy']-.5),stats[c]['n'],-distance(c)
+    elif category=='failure_edge':
+        def priority(c):
+            return stats[c]['n'],
     elif category=='beyond_failure':
         def priority(c):
             # Confirm isolated successes so they can open their own neighbors.
-            return -stats[c]['successes'],
+            return (-stats[c]['n'], -stats[c]['successes']) if session.get('adaptive_version',1)>=9 else (-stats[c]['successes'],)
     elif category=='regional_check':
         def priority(c):
             return stats[c]['n'],abs(stats[c]['accuracy']-.5),-distance(c)
@@ -680,6 +718,9 @@ def write_heatmap(path, session):
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Visible-board game results; not directly comparable to hidden-grid tests. No probes beyond uncleared walls.</text>')
             from wall_timer import play_stats_text
             parts.append(f'<text x="530" y="{bottom+245}" font-size="15">{html.escape(play_stats_text(session))}</text>')
+        elif session.get("adaptive_version", 1) >= 9:
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Failure probes advance 2-4 grid cells; neighboring repeats trace failed-patch edges.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Untested gaps remain unknown. Task-specific performance; gaze is not verified.</text>')
         elif session.get("adaptive_version", 1) >= 8:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Recent-region balancing and local spacing reduce predictable clusters; task order is randomized.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Regional rechecks preserve uncertainty outside the active frontier. Gaze is not verified.</text>')

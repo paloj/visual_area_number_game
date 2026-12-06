@@ -29,6 +29,8 @@ def load_preferences(path):
         if not isinstance(data,dict):return {}
     except (OSError,ValueError):return {}
     result={}
+    if type(data.get('spacing')) is int and data['spacing']>0:
+        result['spacing']=data['spacing']
     if isinstance(data.get('name'),str):result['name']=data['name'].strip()[:40] or 'player'
     for key in ADVANCED_FIELDS:
         if key in data:
@@ -47,13 +49,15 @@ def load_key_bindings(path):
     return load_preferences(path).get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
 
 
-def save_preferences(path,name,advanced,key_bindings=None,app=None):
+def save_preferences(path,name,advanced,key_bindings=None,app=None,spacing=None):
     """Save preferences; app settings already on disk are kept unless new ones are supplied."""
     if path is None:return
     app=validate_app_settings(app) if app is not None else load_app_settings(path)
     data=dict(version=1,name=name.strip()[:40] or 'player',
               **{key:advanced.get(key,DEFAULTS[key]) for key in ADVANCED_FIELDS},
               key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS),**app)
+    if spacing is None:spacing=load_preferences(path).get('spacing')
+    if type(spacing) is int and spacing>0:data['spacing']=spacing
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')

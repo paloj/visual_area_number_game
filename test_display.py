@@ -7,6 +7,42 @@ from types import SimpleNamespace
 
 
 class DisplayTests(unittest.TestCase):
+    def test_intro_checkbox_persists_and_can_be_reenabled_in_customize(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from visual_game import show_intro
+        from player_settings import load_app_settings, load_preferences, save_preferences
+        from advanced_settings import DEFAULTS, AdvancedMenu
+        pg=self.display.pg
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            save_preferences(path,'Remember me',dict(DEFAULTS,font_size=48),spacing=48)
+            self.display.app_settings=load_app_settings(path)
+            self.display.intro_active=True
+            click=pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(self.display.px(25),self.display.height-self.display.px(45)))
+            begin=pg.event.Event(pg.KEYDOWN,key=pg.K_SPACE)
+            with patch.object(self.display,'release_keys'),patch.object(self.display,'events',side_effect=[[click],[begin]]):
+                show_intro(self.display,['Instructions'],path)
+            self.assertFalse(load_app_settings(path)['show_intro'])
+            prefs=load_preferences(path)
+            self.assertEqual((prefs['name'],prefs['font_size'],prefs['spacing']),('Remember me',48,48))
+            # Both new and continued games use the same entry point after loading preferences.
+            self.display.app_settings=load_app_settings(path)
+            with patch.object(self.display,'message') as message:
+                show_intro(self.display,['New game'],path)
+                show_intro(self.display,['Continue game'],path)
+                message.assert_not_called()
+            menu=AdvancedMenu(self.display,DEFAULTS,app_settings=self.display.app_settings)
+            menu.select_tab('Interface');menu.draw()
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['show_intro'].center))
+            self.assertTrue(menu.app['show_intro'])
+            save_preferences(path,prefs['name'],prefs,app=menu.app)
+            self.display.app_settings=load_app_settings(path)
+            with patch.object(self.display,'message') as message:
+                show_intro(self.display,['Instructions restored'],path)
+                message.assert_called_once_with(['Instructions restored'])
+            self.assertIsNone(self.display.intro_preferences_path)
+
     def test_release_waits_for_number_numpad_modifier_and_remapped_keys(self):
         pg=self.display.pg
         wrapper=type(pg.key.get_pressed())
@@ -56,6 +92,111 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(DEFAULTS['wall_crack_hex'],'#56616B')
         for invalid in (-1,101,'no'):
             with self.assertRaises(ValueError):validate({'wall_crack_opacity':invalid})
+
+    def test_previous_runs_requires_run_action_then_start(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from previous_runs import PreviousRuns
+        pg=self.display.pg
+        with TemporaryDirectory() as directory:
+            menu=PreviousRuns(self.display,directory)
+            adaptive=dict(sampling='adaptive',status='paused',trial_budget=40,
+                          trials=[dict(phase='measurement',kind='center')],schedule=[])
+            wall=dict(sampling='wall_break',status='paused',columns=3,rows=3,trials=[],schedule=[])
+            menu.runs=[(Path(directory)/'adaptive.json',adaptive),(Path(directory)/'wall.json',wall)]
+            def click(box):menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=box.center))
+            menu.draw();self.assertEqual(menu.amount.height,0);self.assertFalse(menu.can_start())
+            click(menu.actions['extend']);self.assertIsNone(menu.selected_action)
+            click(menu.boxes[0]);menu.draw()
+            self.assertTrue(menu.run_chosen);self.assertIsNone(menu.selected_action)
+            self.assertFalse(menu.can_start());self.assertEqual(menu.amount.height,0)
+            click(menu.actions['continue']);menu.draw()
+            self.assertIsNone(menu.result);self.assertTrue(menu.can_start());self.assertEqual(menu.amount.height,0)
+            click(menu.actions['extend']);menu.draw()
+            self.assertIsNone(menu.result);self.assertGreater(menu.amount.height,0)
+            menu.extra='3';self.assertFalse(menu.can_start())
+            click(menu.start_box);self.assertIsNone(menu.result)
+            menu.extra='40';self.assertTrue(menu.can_start())
+            click(menu.boxes[1]);menu.draw()
+            self.assertIsNone(menu.selected_action);self.assertEqual(menu.amount.height,0)
+            click(menu.actions['fill']);self.assertIsNone(menu.selected_action)
+            click(menu.actions['continue']);menu.draw();click(menu.start_box)
+            self.assertEqual(menu.result,dict(resume=menu.runs[1][0],extend=0,fill_gaps=None))
+            menu.result=None;menu.select_run(0);menu.choose_action('fill');menu.start_selected()
+            self.assertEqual(menu.result['questions'],40)
+            self.assertEqual(menu.result['fill_gaps'],menu.runs[0][0])
+
+    def test_pause_debug_pacing_preserves_trials_and_records_changes(self):
+        import copy,json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from pause_menu import PauseMenu
+        from advanced_settings import DEFAULTS,AdvancedMenu
+        from results_analysis import compatibility
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'run.json'
+            session=dict(advanced=DEFAULTS.copy(),exposure_ms=170,fixation_ms=500,
+                         trials=[dict(phase='measurement',kind='center',correct=True)],schedule=[],trial_budget=40)
+            original=copy.deepcopy(session)
+            menu=PauseMenu(self.display,session,path)
+            self.assertIn('debug',dict(menu.menu_items()))
+            with patch.object(AdvancedMenu,'show',return_value=None):menu.open_debug()
+            self.assertEqual(session,original);self.assertFalse(path.exists())
+            with patch.object(AdvancedMenu,'show',return_value=dict(DEFAULTS,delay_mode='auto',delay_ms=300)):
+                menu.open_debug()
+            self.assertEqual(session['trials'],original['trials'])
+            self.assertEqual(session['exposure_ms'],170)
+            self.assertEqual(self.display.advanced['delay_mode'],'auto')
+            saved=json.loads(path.read_text())
+            self.assertEqual(saved['timing_changes'][0]['after_measured_answers'],1)
+            self.assertEqual(saved['timing_changes'][0]['before'],dict(delay_mode='fixed',delay_ms=500))
+            self.assertIsNone(saved['fixation_ms'])
+            self.assertNotEqual(compatibility(saved),compatibility({**saved,'timing_changes':[]}))
+            before=copy.deepcopy(session)
+            with patch('pause_menu.save_session',side_effect=OSError('disk error')):
+                with self.assertRaises(OSError):menu.apply_debug_pacing(dict(delay_mode='fixed',delay_ms=100))
+            self.assertEqual(session,before)
+            self.assertEqual(self.display.advanced['delay_mode'],'auto')
+            menu.apply_debug_pacing(dict(delay_mode='fixed',delay_ms=500))
+            self.assertEqual(len(session['timing_changes']),2)
+            self.assertEqual(session['fixation_ms'],500)
+            self.assertNotEqual(compatibility(session),compatibility(original))
+            self.assertFalse((Path(directory)/'player_settings.json').exists())
+
+    def test_question_delay_modes_persist_and_change_trial_pacing(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from advanced_settings import validate,DEFAULTS,AdvancedMenu,question_delay_ms
+        from player_settings import save_preferences,load_preferences
+        from results_analysis import compatibility
+        self.assertEqual(question_delay_ms({},170),500)
+        for exposure in (150,170,250):
+            self.assertEqual(question_delay_ms(dict(delay_mode='auto'),exposure),2*exposure)
+        for bad in (-1,5001,'invalid'):
+            with self.assertRaises(ValueError):validate(dict(delay_ms=bad))
+        with self.assertRaises(ValueError):validate(dict(delay_mode='random'))
+        self.assertEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='fixed',delay_ms=500))))
+        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='auto'))))
+        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_ms=300))))
+        menu=AdvancedMenu(self.display,DEFAULTS);menu.select_tab('Pacing');menu.draw()
+        pg=self.display.pg
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['delay_mode'].center))
+        menu.apply();self.assertEqual(menu.result['delay_mode'],'auto')
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'settings.json'
+            save_preferences(path,'Test',menu.result)
+            self.assertEqual(load_preferences(path)['delay_mode'],'auto')
+        for mode,exposure,delay in [('fixed',80,40),('auto',80,160)]:
+            self.display.configure(dict(DEFAULTS,delay_mode=mode,delay_ms=40))
+            flips=[];flip=pg.display.flip
+            def capture():
+                flip();flips.append(time.perf_counter())
+            with patch.object(pg.display,'flip',capture):
+                row=self.run_trial([pg.K_5],exposure=exposure)
+            self.assertEqual(row['pre_question_delay_ms'],delay)
+            self.assertEqual(row['delay_mode'],mode)
+            self.assertGreaterEqual((flips[1]-flips[0])*1000,delay)
+            self.assertTrue(row['correct'])
 
     def test_auto_pause_accepts_zero_and_defaults_to_48(self):
         from advanced_settings import validate,DEFAULTS

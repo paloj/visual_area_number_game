@@ -23,6 +23,12 @@ def compatibility(session):
     # Legacy sessions all used the 5 px cross; leaving it out then keeps their comparison key unchanged.
     if advanced['fixation_size_px']!=DEFAULTS['fixation_size_px']:
         data['appearance']['fixation_size_px']=advanced['fixation_size_px']
+    if advanced['delay_mode']=='auto':
+        data['question_delay']={'mode':'auto','exposure_multiplier':2}
+    elif advanced['delay_ms']!=500:
+        data['question_delay']={'mode':'fixed','ms':advanced['delay_ms']}
+    if session.get('timing_changes'):
+        data['timing_changes']=session['timing_changes']
     return json.dumps(data,sort_keys=True)
 
 
@@ -54,7 +60,7 @@ def build_data(directory):
             spacing=s.get('spacing'),exposure=s.get('exposure_ms'),cleared=cleared,
             seconds=s.get('wall_active_play_seconds'),pauses=s.get('wall_pause_count'),
             time_complete=s.get('wall_play_time_complete') is True,
-            group=compatibility(s),trials=rows))
+            group=compatibility(s),timing_changes=s.get('timing_changes',[]),trials=rows))
     return runs
 
 

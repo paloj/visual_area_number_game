@@ -74,7 +74,7 @@ const html=fs.readFileSync(path.join(process.argv[1],'live_dashboard.html'),'utf
 const source=html.slice(html.indexOf('function drawMap('),html.indexOf("window.addEventListener('resize'"));
 for(const [width,height] of [[360,1280],[1280,360],[720,720],[1280,720]])for(const dpr of [1,2]){
     const fills=[];
-    const context={setTransform(){},clearRect(){fills.length=0},fillRect(...rect){fills.push({color:this.fillStyle,rect})},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
+    const context={save(){},restore(){},rect(){},clip(){},setTransform(){},clearRect(){fills.length=0},fillRect(...rect){fills.push({color:this.fillStyle,rect})},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
     const canvas={width:0,height:0,getContext(){return context}};
     const scope={view:'heatmap',window:{devicePixelRatio:dpr},innerWidth:width,innerHeight:height,$:()=>canvas};
     vm.createContext(scope);vm.runInContext(source,scope);
@@ -86,6 +86,42 @@ for(const [width,height] of [[360,1280],[1280,360],[720,720],[1280,720]])for(con
     assert.equal(fills[3].color,'#293545');
     assert.equal(canvas.width,width*dpr);
     assert.equal(canvas.height,height*dpr);
+}
+""")
+
+    def test_live_auto_zoom_fits_tested_cells_and_expands_without_distortion(self):
+        self.run_js(r"""
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(path.join(process.argv[1],'live_dashboard.html'),'utf8');
+const source=html.slice(html.indexOf('function drawMap('),html.indexOf("window.addEventListener('resize'"));
+for(const view of ['full','heatmap'])for(const spacing of [32,null]){
+    let transform,bounds;
+    const context={setTransform(...v){transform=v},clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},save(){},restore(){},clip(){},rect(...v){bounds=v}};
+    const canvas={width:0,height:0,getContext:()=>context},checkbox={checked:false};
+    const scope={view,window:{devicePixelRatio:2},innerWidth:360,innerHeight:1280,$:id=>id==='map'?canvas:checkbox};
+    vm.createContext(scope);vm.runInContext(source,scope);
+    const d={width:3840,height:2160,spacing,columns:119,rows:65,cells:{}};
+    const draw=()=>scope.drawMap(d),full=()=>assert.deepEqual(bounds,[0,0,3840,2160]);
+    draw();full();const baseScale=transform[0];
+    checkbox.checked=true;draw();full(); // No peripheral data: keep the full screen.
+    const center=32*119+59;
+    d.cells[center+1]={n:2,correct:0};draw(); // Misses also establish the tested area.
+    assert.ok(transform[0]>baseScale*5);assert.equal(transform[0],transform[3]);
+    const nearScale=transform[0];
+    d.cells[center+15]={n:1,correct:1};draw();assert.ok(transform[0]<nearScale);
+    assert.ok(bounds[0]<=1920&&bounds[0]+bounds[2]>=1920);
+    assert.ok(bounds[1]<=1080&&bounds[1]+bounds[3]>=1080);
+    d.cells[0]={n:1,correct:0};draw();assert.equal(bounds[0],Math.max(0,spacing?1920-59*spacing-spacing*1.5:0));
+    assert.ok(bounds[1]>=0);assert.ok(bounds[0]+bounds[2]<=3840);assert.ok(bounds[1]+bounds[3]<=2160);
+    checkbox.checked=false;draw();full();assert.equal(transform[0],baseScale);
+    checkbox.checked=true;d.cells={};draw();full(); // A new run resets the crop.
+}
+const widgetSource=html.slice(html.indexOf('function widgetUrl('),html.indexOf('function renderPreview('));
+for(const current of [true,false]){
+    const scope={current,location:{href:'file:///tmp/live.html',origin:'http://localhost:8765'},URL,pollMs:1000,$:id=>({checked:id==='autoZoom'})};
+    vm.createContext(scope);vm.runInContext(widgetSource,scope);
+    const url=new URL(scope.widgetUrl('heatmap'));
+    assert.equal(url.searchParams.get('zoom'),'1');assert.equal(url.searchParams.has('demo'),false);
 }
 """)
 

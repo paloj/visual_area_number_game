@@ -6,7 +6,7 @@ from results_analysis import write_dashboard
 from live_dashboard import start_live_dashboard
 
 from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
-from advanced_settings import key_label
+from advanced_settings import key_label, AdvancedMenu, DEFAULTS, validate
 from interface_settings import validate_app_settings,interface_features,live_features_active
 
 
@@ -38,7 +38,7 @@ class PauseMenu:
         live=getattr(self.display,'live_features_enabled',live_features_active(self.app))
         if live or self.app['streaming_tools']:
             items.append(('live','Share / live view' if self.app['streaming_tools'] else 'Live dashboard'))
-        return items+[('menu','Return to main menu  [M]'),('quit','Save and exit  [Q]')]
+        return items+[('debug','Debug / Testing'),('menu','Return to main menu  [M]'),('quit','Save and exit  [Q]')]
 
     def draw(self):
         d, pg = self.display, self.display.pg
@@ -62,10 +62,10 @@ class PauseMenu:
               'A pause during a peripheral question counts it as missed.',top+s(77),(160,178,200))
         self.buttons={}
         for i,(action,title) in enumerate(self.menu_items()):
-            box = pg.Rect(left,top+s(125)+i*s(60),s(760),s(50))
+            box = pg.Rect(left,top+s(125)+i*s(52),s(760),s(44))
             self.buttons[action] = box
             pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=s(6))
-            d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+s(18),box.y+s(15)))
+            d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+s(18),box.y+s(12)))
         label(self.notice,top+s(500),(160,178,200))
         label('No answers or response time are recorded while paused.',top+s(535),(160,178,200))
         pg.display.flip()
@@ -91,10 +91,50 @@ class PauseMenu:
             self.generate()
         elif action == 'analysis':
             self.open_analysis()
+        elif action == 'debug':
+            self.open_debug()
         elif action == 'live':
             self.open_live()
         elif action:
             self.action = action
+
+    def open_debug(self):
+        """Change this run's pacing only; keep historical trials and global defaults."""
+        menu=AdvancedMenu(self.display,self.session.get('advanced',DEFAULTS),
+                          self.display.key_bindings,self.app)
+        menu.title='DEBUG / TESTING - CURRENT RUN PACING'
+        menu.tabs=('Pacing',)
+        menu.select_tab('Pacing')
+        try:result=menu.show()
+        finally:self.display.apply_app_settings(self.app)
+        if menu.closed:
+            self.action='quit'
+            return
+        if result is None:return
+        try:
+            self.apply_debug_pacing(result)
+        except (ValueError,OSError) as error:
+            self.notice='Could not save timing changes: '+str(error)
+
+    def apply_debug_pacing(self,values):
+        before=validate(self.session.get('advanced',{}))
+        after=validate({**before,**{key:values[key] for key in ('delay_mode','delay_ms')}})
+        old={key:before[key] for key in ('delay_mode','delay_ms')}
+        new={key:after[key] for key in old}
+        if old==new:
+            self.notice='Pacing unchanged.'
+            return
+        change=dict(at=datetime.now(timezone.utc).isoformat(),
+                    after_measured_answers=len(measured_trials(self.session)),
+                    before=old,after=new,source='pause_debug')
+        updated={**self.session,'advanced':after,
+                 'fixation_ms':after['delay_ms'] if after['delay_mode']=='fixed' else None,
+                 'timing_changes':[*self.session.get('timing_changes',[]),change]}
+        # Save first: a disk error must not silently change the running test.
+        save_session(self.path,updated)
+        self.session.update(updated)
+        self.display.configure(after)
+        self.notice='Pacing updated for upcoming questions. Change recorded in this run.'
 
     def open_live(self):
         if not getattr(self.display,'live_features_enabled',live_features_active(self.app)):

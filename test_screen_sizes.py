@@ -7,7 +7,7 @@ from types import SimpleNamespace
 os.environ['SDL_VIDEODRIVER']='dummy'
 os.environ['SDL_AUDIODRIVER']='dummy'
 from advanced_settings import AdvancedMenu, DEFAULTS
-from game_core import stimulus_sizes
+from game_core import stimulus_sizes, adaptive_layout
 from player_settings import load_app_settings, load_preferences
 from start_menu import StartMenu
 from visual_game import Display
@@ -89,6 +89,39 @@ class ScreenSizeTests(unittest.TestCase):
             self.assertEqual(load_app_settings(Path(directory)/'player_settings.json')['size_suggestion_seen'],'3840x2160')
             self.assertEqual(load_preferences(Path(directory)/'player_settings.json')['font_size'],48)
             self.assertIsNone(StartMenu(display,args_for(directory)).size_suggestion())
+
+    def test_4k_recommended_sizes_survive_a_fresh_display_and_start(self):
+        with TemporaryDirectory() as directory:
+            menu=StartMenu(self.display(3840,2160),args_for(directory))
+            menu.answer_size_suggestion(True)
+            # Recreate Display as on application restart: its initial font is 32 px.
+            display=self.display(3840,2160)
+            menu=StartMenu(display,args_for(directory))
+            self.assertEqual(menu.advanced['font_size'],48)
+            self.assertEqual(menu.values['spacing'],'48')
+            self.assertEqual(display.advanced['font_size'],48)
+            self.assertEqual(menu.text_size,tuple(max(v) for v in zip(*stimulus_sizes(display.font,menu.advanced))))
+            self.assertIsNone(menu.size_suggestion())
+            menu.submit()
+            self.assertEqual(menu.error,'')
+            self.assertIsNotNone(menu.result)
+            # Exercise the actual post-menu geometry calculation, not just validation.
+            display.configure(menu.result['advanced'])
+            sizes=stimulus_sizes(display.font,menu.result['advanced'])
+            geometry=adaptive_layout(display.width,display.height,
+                                    max(w for w,h in sizes),max(h for w,h in sizes),menu.result['spacing'])
+            self.assertGreaterEqual(min(geometry['columns'],geometry['rows']),3)
+
+    def test_saved_large_font_rejects_too_small_spacing_in_menu(self):
+        from player_settings import save_preferences
+        with TemporaryDirectory() as directory:
+            args=args_for(directory)
+            # Old preferences have no spacing; validation must still use the real font.
+            save_preferences(args.preferences_path,'player',dict(DEFAULTS,font_size=48))
+            menu=StartMenu(self.display(3840,2160),args)
+            menu.submit()
+            self.assertIsNone(menu.result)
+            self.assertIn('Spacing is too small',menu.error)
 
     def test_keeping_current_sizes_is_remembered_and_changes_nothing(self):
         with TemporaryDirectory() as directory:
