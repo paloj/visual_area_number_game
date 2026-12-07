@@ -10,7 +10,7 @@ from game_core import save_session,load_session,write_heatmap
 def session():
     return dict(schema_version=1,player='Wall test',seed=42,width=800,height=600,grid=9,repeats=10,
                 sampling='wall_break',trial_budget=1600,exposure_ms=250,question_pool='answer_balanced_z_v2',
-                trials=[],schedule=[],status='measurement',**board_layout(800,600,40,24,32))
+                trials=[],schedule=[],status='measurement',**board_layout(800,600,40,24,56))
 
 
 def answer(s,pair,correct):
@@ -19,6 +19,51 @@ def answer(s,pair,correct):
 
 
 class WallBreakTests(unittest.TestCase):
+    def test_small_boxes_do_not_depend_on_font_size(self):
+        a=board_layout(800,600,40,24,16)
+        b=board_layout(800,600,300,256,16)
+        self.assertEqual(a,b)
+        self.assertEqual(a['spacing'],16)
+
+    def test_debug_explosion_preserves_answers_damage_and_saved_board(self):
+        import copy,random
+        from game_core import adaptive_targets
+        from pause_menu import PauseMenu
+        s=session();s.update(wall_break_version=4,wall_difficulty='medium')
+        middle=s['rows']//2*s['columns']+s['columns']//2
+        distant=middle+3
+        answer(s,adaptive_targets(s,distant,'wall_break',random.Random(1),0),True)
+        answer(s,adaptive_targets(s,distant,'wall_break',random.Random(2),0),False)
+        old=copy.deepcopy(s['trials'])
+        s['schedule'].extend(next_pair(s))
+        target=s['schedule'][-1]
+        d=SimpleNamespace(font=SimpleNamespace(size=lambda text:(40,24)),key_bindings={},
+                          configure=lambda settings:None,wall_cache=('old',None))
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'run.json';menu=PauseMenu(d,s,path)
+            menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_explode_radius='100'))
+            cleared,frontier,_,stack,mistakes,damage=board_details(s,include_damage=True)
+            self.assertEqual(len(cleared),9)
+            self.assertEqual(stack,[])
+            self.assertEqual(damage[distant],1)
+            self.assertEqual(mistakes[distant],1)
+            self.assertEqual(s['trials'],old)
+            self.assertIs(s['schedule'][-1],target)
+            self.assertIn(target['cell'],frontier)
+            self.assertIsNone(d.wall_cache)
+            self.assertTrue(s['wall_debug_modified'])
+            self.assertFalse(s['wall_play_time_complete'])
+            restored=load_session(path)
+            self.assertEqual(board_details(restored,True,True),board_details(s,True,True))
+            # A second correct answer still completes the previously cracked outside tile.
+            answer(restored,adaptive_targets(restored,distant,'wall_break',random.Random(3),0),True)
+            self.assertIn(distant,board_state(restored)[0])
+            before=copy.deepcopy(s)
+            for radius in ('-1','99999','500'):
+                with self.assertRaises(ValueError):
+                    menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_explode_radius=radius))
+                self.assertEqual(s,before)
+
     def test_resize_preserves_area_history_pending_and_resume(self):
         import copy,random
         from game_core import adaptive_targets,measured_trials,cell_stats

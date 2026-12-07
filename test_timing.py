@@ -109,20 +109,16 @@ class TimingTests(unittest.TestCase):
             self.assertEqual(s['exposure_ms'],20)
             self.assertEqual(s['calibration']['durations'][0],20)
 
-    def test_unstable_calibration_cannot_select_short_exposure(self):
+    def test_flags_alone_do_not_interrupt_calibration(self):
         class BadDisplay(CalibrationDisplay):
             def trial(self,*args):return dict(super().trial(*args),timing_reliable=False)
         with TemporaryDirectory() as directory:
             s=session();s.update(calibration_version=3,display_settings=dict(sync_verified=True,frame_ms=10))
-            self.assertFalse(calibrate(BadDisplay(1),s,Path(directory)/'test.json'))
-            self.assertIsNone(s['exposure_ms'])
-            self.assertEqual(s['status'],'paused')
-            self.assertEqual(len(s['trials']),16)
-            self.assertTrue(all(not r['calibration_accepted'] for r in s['trials']))
-            self.assertTrue(calibrate(CalibrationDisplay(350),s,Path(directory)/'test.json'))
-            self.assertEqual(s['exposure_ms'],350)
+            self.assertTrue(calibrate(BadDisplay(1),s,Path(directory)/'test.json'))
+            self.assertEqual(s['exposure_ms'],150)
+            self.assertTrue(all(r['calibration_accepted'] for r in s['trials']))
 
-    def test_isolated_fault_replaces_pair_without_changing_threshold_or_directions(self):
+    def test_isolated_flags_retain_answers_and_directions(self):
         class SpikeDisplay(CalibrationDisplay):
             def trial(self,*args):
                 row=super().trial(*args)
@@ -134,13 +130,13 @@ class TimingTests(unittest.TestCase):
             self.assertTrue(calibrate(SpikeDisplay(350),s,Path(directory)/'test.json'))
             self.assertEqual(s['exposure_ms'],350)
             block=[r for r in s['trials'] if r['calibration_block']==0]
-            self.assertEqual(len(block),20)
+            self.assertEqual(len(block),16)
             accepted=[r for r in block if r['calibration_accepted']]
             self.assertEqual(len(accepted),16)
-            self.assertTrue(all(r['correct'] for r in accepted))
+            self.assertEqual(sum(not r['correct'] for r in accepted),2)
             self.assertEqual(len({(r['x'],r['y']) for r in accepted if r['kind']=='peripheral'}),8)
             self.assertEqual([r['kind'] for r in s['trials']],['center','peripheral']*(len(s['trials'])//2))
-            self.assertEqual(s['calibration']['blocks'][0]['rejected_pairs'],2)
+            self.assertEqual(s['calibration']['blocks'][0]['rejected_pairs'],0)
 
     def test_old_timing_failure_can_resume_and_retain_clean_answers(self):
         from calibration import block_progress
@@ -160,7 +156,7 @@ class TimingTests(unittest.TestCase):
             self.assertTrue(calibrate(CalibrationDisplay(350),s,path))
             self.assertEqual([(r['a'],r['b'],r['correct']) for r in s['trials'][:16]],original)
             clean,_,bad=block_progress(s,0)
-            self.assertEqual((len(clean),bad),(16,1))
+            self.assertEqual((len(clean),bad),(16,0))
             self.assertEqual(len({r['calibration_slot'] for r in clean}),8)
             self.assertEqual(s['exposure_ms'],350)
 

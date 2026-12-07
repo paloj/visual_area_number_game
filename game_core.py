@@ -27,7 +27,7 @@ class PauseGame(Exception):
 
 
 FIELDS = ["trial", "phase", "kind", "cell", "x", "y", "a", "b", "operation", "sampling", "zero_symbol", "question_text",
-          "exposure_ms", "actual_exposure_ms", "response", "outcome",
+          "exposure_ms", "actual_exposure_ms", "rendered_font_size", "response", "outcome",
           "correct", "response_ms", "planned_exposure_ms", "exposure_frames", "software_exposure_ms",
           "timing_mode", "timing_reliable", "timing_flags", "max_present_interval_ms", "onset_interval_ms",
           "display_check_index", "input_poll_bound_ms", "calibration_block", "calibration_slot", "calibration_accepted", "calibration_exclusion",
@@ -364,7 +364,7 @@ def choose_frontier_v3(session, stats, rng):
     recent=records[-32:]
     rapid=(session.get('adaptive_version',1)>=7 and efficient and
            session.get('expansion_pace','balanced')!='slow' and len(recent)==32 and
-           sum(r['correct'] and r.get('timing_reliable') is not False for r in recent)>=31 and
+           sum(r['correct'] for r in recent)>=31 and
            len(central)>=16 and sum(r['correct'] for r in central[-16:])>=15)
     discovery=set()
     if rapid:

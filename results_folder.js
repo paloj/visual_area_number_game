@@ -30,7 +30,7 @@ function browserCompatibility(s){
 
     data.appearance={};
 
-    for(const k of ['font_size','background_hex','text_hex','fixation_hex','wall_crack_hex','wall_crack_opacity','viewing_distance_cm','monitor_width_cm','operations'])data.appearance[k]=a[k];
+    for(const k of ['font_size','background_hex','text_hex','fixation_hex','wall_crack_hex','wall_crack_opacity','fit_text_to_square','fit_font_min','fit_font_max','viewing_distance_cm','monitor_width_cm','operations'])data.appearance[k]=a[k];
 
     if(a.fixation_size_px!==stimulusDefaults.fixation_size_px)data.appearance.fixation_size_px=a.fixation_size_px;
 
@@ -38,6 +38,7 @@ function browserCompatibility(s){
 
     else if(a.delay_ms!==500)data.question_delay={mode:'fixed',ms:a.delay_ms};
 
+    if(s.exposure_changes?.length)data.exposure_changes=s.exposure_changes;
     if(s.timing_changes?.length)data.timing_changes=s.timing_changes;
     if(s.wall_grid_changes?.length)data.wall_grid_changes=s.wall_grid_changes.map(({after_measured_answers,before,after})=>({after_measured_answers,before,after}));
 
@@ -51,7 +52,9 @@ function browserCleared(s,records,columns,rows){
     const change=s.wall_grid_changes?.at(-1),start=change?.after_measured_answers??0;
     const cleared=new Set(change?change.state.cleared:[middle]);
 
-    let stack=change?[...change.state.stack]:[];const damage=new Map(),mistakes=new Map();
+    let stack=change?[...change.state.stack]:[];
+    const damage=new Map(Object.entries(change?.state.damage||{}).map(([k,v])=>[Number(k),v]));
+    const mistakes=new Map(Object.entries(change?.state.mistakes||{}).map(([k,v])=>[Number(k),v]));
 
     const rules=s.wall_rules||({easy:{hits_to_break:1,revival_misses:5},medium:{hits_to_break:2,revival_misses:3},hard:{hits_to_break:5,revival_misses:1}}[s.wall_difficulty||'easy']);
 

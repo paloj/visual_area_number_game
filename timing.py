@@ -161,3 +161,35 @@ def calibration_durations(timing, minimum_ms=150, minimum_frames=2):
     durations={exposure_plan(v,timing)['planned_exposure_ms'] for v in values if v>=floor}
     durations.add(math.ceil(floor/timing['frame_ms']-1e-9)*timing['frame_ms'])
     return sorted(v for v in durations if v>=floor-1e-6 and v<=1000+1e-6)
+
+
+def persistent_deviation(session):
+    """Return a warning after 10 large deviations in a fresh 20-answer window."""
+    state=session.get('timing_warning_state',{})
+    rows=session['trials'][state.get('window_start',0):]
+    rows=[r for r in rows if isinstance(r.get('actual_exposure_ms'),(int,float))
+          and isinstance(r.get('planned_exposure_ms'),(int,float))][-20:]
+    if len(rows)<20:return None
+    bad=[r for r in rows if abs(r['actual_exposure_ms']-r['planned_exposure_ms'])
+         >=max(20,.15*r['planned_exposure_ms'])]
+    if len(bad)<10:return None
+    severity=statistics.median(abs(r['actual_exposure_ms']-r['planned_exposure_ms']) for r in bad)
+    # Acknowledging a warning suppresses similar errors, but not a doubling in severity.
+    if severity<2*state.get('acknowledged_ms',0):return None
+    return dict(count=len(bad),severity_ms=severity,
+                requested_ms=statistics.mean(r.get('exposure_ms',r['planned_exposure_ms']) for r in rows),
+                planned_ms=statistics.mean(r['planned_exposure_ms'] for r in rows),
+                actual_ms=statistics.mean(r['actual_exposure_ms'] for r in rows))
+
+
+def check_persistent_timing(display,session,path):
+    from game_core import save_session
+    warning=persistent_deviation(session)
+    if warning is None or not getattr(display,'on_pause',None):return
+    session['pending_timing_warning']=warning
+    save_session(path,session)
+    display.on_pause()
+    session.pop('pending_timing_warning',None)
+    session['timing_warning_state']=dict(window_start=len(session['trials']),
+                                        acknowledged_ms=warning['severity_ms'])
+    save_session(path,session)

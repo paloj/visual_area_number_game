@@ -546,7 +546,8 @@ class StorageTests(unittest.TestCase):
                                       response_ms=500))
         for i, target in enumerate(schedule[:4]):
             session['trials'].append(dict(target, phase='measurement', correct=i != 3,
-                                          response_ms=1200 if i != 3 else 5000))
+                                          response_ms=1200 if i != 3 else 5000,
+                                          timing_reliable=i != 3))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'session.json'
             save_session(path, session)
@@ -556,6 +557,7 @@ class StorageTests(unittest.TestCase):
             stats = cell_stats(loaded)
             self.assertEqual(stats[40]['n'], 2)  # practice excluded
             self.assertEqual(stats[schedule[3]['cell']]['accuracy'], 0)
+            self.assertEqual(stats[schedule[3]['cell']]['timing_flagged'], 1)
             self.assertIsNone(stats[schedule[3]['cell']]['response_ms'])
             with path.with_suffix('.csv').open() as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))), 5)
@@ -564,6 +566,8 @@ class StorageTests(unittest.TestCase):
             text = report.read_text(encoding='utf-8')
             self.assertIn('Partial', text)
             self.assertIn('A &amp; B', text)
+            self.assertIn('1 flagged answers included', text)
+            self.assertIn('timing flagged=1', text)
             svg,png = export_heatmaps(path,loaded)
             self.assertEqual(svg,report)
             self.assertTrue(png.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))

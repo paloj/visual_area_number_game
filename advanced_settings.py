@@ -2,7 +2,7 @@
 import re
 
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
-              font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
+              font_size=32,fit_text_to_square=False,fit_font_min=4,fit_font_max=512,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
               fixation_size_px=5,
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
               auto_pause_every=48,operations="+",delay_mode="auto",delay_ms=500,
@@ -29,6 +29,13 @@ def validate(values):
         try:result[key]=int(result[key])
         except (ValueError,TypeError):raise ValueError(f'{dict(FIELDS)[key]} must be a whole number.')
         if not lo<=result[key]<=hi:raise ValueError(f'{dict(FIELDS)[key]}: enter {lo}-{hi}.')
+    for key in ('fit_font_min','fit_font_max'):
+        try:result[key]=int(result[key])
+        except (ValueError,TypeError):raise ValueError('Fit font limits must be whole numbers.')
+        if not 4<=result[key]<=1024:raise ValueError('Fit font limits must be 4-1024 pixels.')
+    if result['fit_font_min']>result['fit_font_max']:
+        raise ValueError('Minimum fit font size must not exceed maximum.')
+    result['fit_text_to_square']=str(result['fit_text_to_square']).lower()=='true'
     for key in ('background_hex','text_hex','fixation_hex','wall_crack_hex'):
         color=str(result[key]).strip()
         if not re.fullmatch(r'#?[0-9a-fA-F]{6}',color):raise ValueError('Colors need six hex digits, such as #F5F5F5.')
@@ -55,7 +62,7 @@ def validate(values):
 
 
 def question_delay_ms(settings, exposure_ms):
-    """Auto follows planned exposure; legacy sessions retain the 500 ms pause."""
+    """Auto is the default in every mode; Fixed is an explicit override."""
     return 2*exposure_ms if settings.get('delay_mode','auto')=='auto' else settings.get('delay_ms',500)
 
 
@@ -103,8 +110,8 @@ class AdvancedMenu:
         self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={};self.tab='Appearance'
 
-    tabs = ('Interface','Appearance','Timing','Questions','Pacing','Display','Controls','Live')
-    tab_fields = {'Appearance': FIELDS[4:11], 'Timing': FIELDS[:4],
+    tabs = ('Interface','Text','Appearance','Timing','Questions','Pacing','Display','Controls','Live')
+    tab_fields = {'Text': [('font_size','Fixed question font (pixels)'),('fit_font_min','Minimum fitted font (pixels)'),('fit_font_max','Maximum fitted font (pixels)')], 'Appearance': FIELDS[4:11], 'Timing': FIELDS[:4],
                   'Questions': [], 'Display': FIELDS[11:13], 'Pacing': FIELDS[13:], 'Controls': [], 'Live': [], 'Interface': []}
     app_rows = (('live_features','Live updates',LIVE_FEATURE_CHOICES,
                  'Auto / On updates live views during runs. Off stops all live workers.'),
@@ -168,14 +175,15 @@ class AdvancedMenu:
         if not interface_features(self.app)['play']:
             fields=[(k,t) for k,t in fields if not k.startswith('wall_crack')]
         # Seven fields would run into the preview, so the rows pack closer together.
-        pitch=72 if len(fields)>6 else 85
+        pitch=74 if self.tab=='Wall' else 72 if len(fields)>6 else 85
         for i,(key,title) in enumerate(fields):
             x=left+(i%2)*s(460);y=top+s(155)+(i//2)*s(pitch)
             label(title,x,y)
             box=pg.Rect(x,y+s(28),s(440),s(38));self.boxes[key]=box
             pg.draw.rect(d.screen,(29,42,60),box,border_radius=s(5))
             pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=s(5))
-            label(self.values[key],x+s(10),y+s(36))
+            disabled=key=='font_size' and self.values.get('fit_text_to_square')=='True'
+            label('Auto-fit enabled' if disabled else self.values[key],x+s(10),y+s(36),(110,124,140) if disabled else (225,232,243))
         if self.tab=='Interface':
             box=pg.Rect(left,top+s(145),s(440),s(42));self.buttons['preset']=box
             pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
@@ -216,7 +224,8 @@ class AdvancedMenu:
             label('Auto: twice the planned exposure (150 ms -> 300 ms; 250 ms -> 500 ms).',left,top+s(325))
             label('Fixed: use the delay above, from 0 to 5000 ms. Auto ignores this value.',left,top+s(365))
             label('Box resizing approximates cleared areas; cracks and mistake counts reset.' if 'wall_spacing' in self.values else
-                  'Applies before every question, including calibration. Exposure stays unchanged.',left,top+s(405))
+                  ('Exposure changes only when you apply the value above.' if 'warning_exposure' in self.values else
+                   'Applies before every question, including calibration. Exposure stays unchanged.'),left,top+s(405))
             label('Key release, saving and display synchronization can add time.',left,top+s(445),(160,178,200))
         if self.tab=='Questions':
             label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+s(145))
@@ -233,21 +242,21 @@ class AdvancedMenu:
         if self.tab=='Appearance':
             try:
                 settings=validate(self.values)
-                preview=pg.Rect(left,top+s(445 if len(fields)>6 else 425),s(250),s(55))
-                pg.draw.rect(d.screen,rgb(settings['background_hex']),preview)
-                from wall_break import draw_cracks
-                if interface_features(self.app)['play']:
-                    draw_cracks(pg,d.screen,preview,4,rgb(settings['wall_crack_hex']),settings['wall_crack_opacity'])
-                font=pg.font.Font(None,settings['font_size'])
-                surface=font.render('Z+4',True,rgb(settings['text_hex']))
-                if surface.get_height()>preview.height or surface.get_width()>preview.width:
-                    # The preview shows the shape only; the real size is what the setting says.
-                    ratio=min(preview.height/surface.get_height(),preview.width/surface.get_width())
-                    surface=pg.transform.smoothscale(surface,(max(1,int(surface.get_width()*ratio)),
-                                                             max(1,int(surface.get_height()*ratio))))
-                d.screen.blit(surface,surface.get_rect(center=preview.center))
-                label('Question / crack preview' if interface_features(self.app)['play'] else 'Question preview',left+s(270),top+s(460 if len(fields)>6 else 440),(160,178,200))
+                from stimulus_preview import draw_square_preview
+                preview=pg.Rect(left,top+s(445 if len(fields)>6 else 425),s(900),s(60))
+                draw_square_preview(d,preview,settings,int(getattr(self,'preview_spacing',32)))
             except ValueError:pass
+        if self.tab in ('Text','Wall'):
+            box=pg.Rect(left,top+s(380 if self.tab=='Wall' else 340),s(440),s(42));self.buttons['fit_text']=box
+            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+            label(('[x] ' if self.values.get('fit_text_to_square')=='True' else '[ ] ')+
+                  'Fit text to square (Wall Break)',box.x+s(10),box.y+s(10))
+            try:
+                from stimulus_preview import draw_square_preview
+                settings=validate(self.values)
+                spacing=int(self.values.get('wall_spacing',getattr(self,'preview_spacing',32)))
+                draw_square_preview(d,pg.Rect(left+s(470),top+s(330),s(420),s(170)),settings,spacing)
+            except (ValueError,TypeError):pass
         if self.tab=='Live':
             label('Let a browser follow your current game, even if it was opened first.',left,top+s(140),(160,178,200))
             for i,(key,title,choices,help_text) in enumerate(self.app_rows):
@@ -275,7 +284,7 @@ class AdvancedMenu:
         if event.type==pg.QUIT:self.closed=True;self.back=True
         elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
             for key,box in self.boxes.items():
-                if box.collidepoint(event.pos):self.active=key;self.replace=True
+                if box.collidepoint(event.pos) and not (key=='font_size' and self.values.get('fit_text_to_square')=='True'):self.active=key;self.replace=True
             for key,box in self.buttons.items():
                 if box.collidepoint(event.pos):
                     if key.startswith('tab:'):self.select_tab(key[4:])
@@ -289,6 +298,7 @@ class AdvancedMenu:
                         self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
                     elif key=='delay_mode':self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
                     elif key=='timing_check':self.toggle_timing_check()
+                    elif key=='fit_text':self.values['fit_text_to_square']='False' if self.values.get('fit_text_to_square')=='True' else 'True'
                     elif key=='show_intro':self.app['show_intro']=not self.app['show_intro']
                     elif key=='ui_scale':self.cycle_ui_scale()
                     elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
@@ -320,6 +330,7 @@ class AdvancedMenu:
             elif self.tab=='Live' and event.key in (pg.K_l,pg.K_s,pg.K_d):
                 self.cycle_app({pg.K_l:'live_features',pg.K_s:'streaming_tools',pg.K_d:'detail_level'}[event.key])
             elif self.active is None:return
+            elif self.active=='font_size' and self.values.get('fit_text_to_square')=='True' and event.key not in (pg.K_TAB,pg.K_UP,pg.K_DOWN,pg.K_LEFT,pg.K_RIGHT):return
             elif event.key==pg.K_TAB:
                 keys=list(self.boxes);step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
                 self.active=keys[(keys.index(self.active)+step)%len(keys)];self.replace=True

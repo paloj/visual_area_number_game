@@ -17,7 +17,7 @@ from interface_settings import INTERFACE_PRESETS
 def compatibility(session):
     advanced={**DEFAULTS,**session.get('advanced',{})}
     keys=('font_size','background_hex','text_hex','fixation_hex','wall_crack_hex',
-          'wall_crack_opacity','viewing_distance_cm','monitor_width_cm','operations')
+          'wall_crack_opacity','fit_text_to_square','fit_font_min','fit_font_max','viewing_distance_cm','monitor_width_cm','operations')
     data={k:session.get(k) for k in ('width','height','grid','columns','rows','spacing',
           'sampling','wall_difficulty','exposure_ms','exposure_plan','timeout_ms','question_pool')}
     data['appearance']={k:advanced[k] for k in keys}
@@ -28,6 +28,8 @@ def compatibility(session):
         data['question_delay']={'mode':'auto','exposure_multiplier':2}
     elif advanced['delay_ms']!=500:
         data['question_delay']={'mode':'fixed','ms':advanced['delay_ms']}
+    if session.get('exposure_changes'):
+        data['exposure_changes']=session['exposure_changes']
     if session.get('timing_changes'):
         data['timing_changes']=session['timing_changes']
     if session.get('wall_grid_changes'):

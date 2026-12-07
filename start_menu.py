@@ -264,7 +264,7 @@ class StartMenu:
         pg.draw.rect(d.screen,(35,75,100),self.advanced_button,border_radius=s(7))
         label('Customize',self.advanced_button.x+s(12),top+s(248))
         label('3  Run details',left,top+s(282),(160,178,200))
-        titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
+        titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, 16 minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
         self.boxes={}
         if wall and self.active=='questions':self.active='spacing'
         for i,(key,title) in enumerate(self.visible_fields()):
@@ -281,6 +281,12 @@ class StartMenu:
                 self.reset_exposure=pg.Rect(x+field_width-s(90),y+s(27),s(90),s(40))
                 pg.draw.rect(d.screen,(35,75,100),self.reset_exposure,border_radius=s(5))
                 label('Default',self.reset_exposure.x+s(8),y+s(36))
+        if wall:
+            try:
+                from stimulus_preview import draw_square_preview
+                draw_square_preview(d,pg.Rect(left+(width+s(20))//2,top+s(382),
+                                              (width-s(20))//2,s(72)),self.advanced,int(self.values['spacing']))
+            except ValueError:pass
         note = ('Fixed exposure stays unchanged for the entire run.' if self.skip_practice else
                 'Calibration tests center and peripheral performance; the fixed value is unused.')
         if self.mode=='refine': note='Saved exposure and question settings are preserved.'
@@ -386,7 +392,7 @@ class StartMenu:
                 whole_screen_plan(self.display.width,self.display.height,*self.text_size,settings['questions'],self.preference)
             if self.mode=='wall_break':
                 from wall_break import board_layout
-                if settings['spacing']<1:raise ValueError('Square size must be positive.')
+                if settings['spacing']<16:raise ValueError('Wall square size must be at least 16 pixels.')
                 board_layout(self.display.width,self.display.height,*self.text_size,settings['spacing'])
             settings.update(sampling=self.mode,sampling_preference=self.preference,expansion_pace=self.pace,advanced=self.advanced.copy())
             if self.mode=='wall_break':
@@ -416,6 +422,8 @@ class StartMenu:
     def open_advanced(self):
         from advanced_settings import AdvancedMenu
         menu=AdvancedMenu(self.display,self.advanced,self.key_bindings,self.app_settings)
+        try:menu.preview_spacing=int(self.values['spacing'])
+        except ValueError:menu.preview_spacing=32
         result=menu.show()
         self.cancelled=menu.closed
         # The menu previews its menu-size choice live; Cancel restores the saved one.

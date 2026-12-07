@@ -37,6 +37,9 @@ def load_preferences(path):
         if key in data:
             try:result[key]=validate({key:data[key]})[key]
             except (ValueError,TypeError):pass
+    # Migrate the former implicit 500 ms default once. Later explicit Fixed choices persist.
+    if data.get('pacing_defaults_version',0)<1 and data.get('delay_mode')=='fixed' and data.get('delay_ms',500)==500:
+        result['delay_mode']='auto'
     if 'key_bindings' in data:
         try:result['key_bindings']=validate_key_bindings(data['key_bindings'])
         except (ValueError,TypeError,AttributeError):pass
@@ -105,7 +108,7 @@ def save_preferences(path,name,advanced,key_bindings=None,app=None,spacing=None)
     """Save preferences; app settings already on disk are kept unless new ones are supplied."""
     if path is None:return
     app=validate_app_settings(app) if app is not None else load_app_settings(path)
-    data=dict(version=1,name=name.strip()[:40] or 'player',
+    data=dict(version=1,pacing_defaults_version=1,name=name.strip()[:40] or 'player',
               **{key:advanced.get(key,DEFAULTS[key]) for key in ADVANCED_FIELDS},
               key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS),**app)
     if spacing is None:spacing=load_preferences(path).get('spacing')

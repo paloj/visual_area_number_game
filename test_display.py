@@ -43,6 +43,24 @@ class DisplayTests(unittest.TestCase):
                 message.assert_called_once_with(['Instructions restored'])
             self.assertIsNone(self.display.intro_preferences_path)
 
+    def test_timing_warning_offers_explicit_choices(self):
+        from pause_menu import TimingWarningMenu
+        from timing import persistent_deviation
+        from test_timing_warning import trial
+        pg=self.display.pg
+        session=dict(trials=[trial(30)]*20,exposure_ms=170)
+        session['pending_timing_warning']=persistent_deviation(session)
+        menu=TimingWarningMenu(self.display,session,'unused.json')
+        menu.draw()
+        self.assertEqual(set(menu.buttons),{'resume','debug','menu'})
+        with patch.object(menu,'open_debug') as adjust:
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['debug'].center))
+            adjust.assert_called_once()
+        self.assertIsNone(menu.action)
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_SPACE))
+        self.assertEqual(menu.action,'resume')
+        self.assertEqual(session['exposure_ms'],170)
+
     def test_release_waits_for_number_numpad_modifier_and_remapped_keys(self):
         pg=self.display.pg
         wrapper=type(pg.key.get_pressed())
@@ -74,6 +92,64 @@ class DisplayTests(unittest.TestCase):
             self.assertEqual(reopened.advanced['viewing_distance_cm'],65)
             self.assertEqual(reopened.advanced['monitor_width_cm'],60)
             self.assertEqual(reopened.advanced['wall_crack_opacity'],30)
+
+    def test_every_new_game_mode_defaults_to_auto_pacing(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from start_menu import StartMenu,NEW_RUN_MODES
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            path.write_text(json.dumps(dict(delay_mode='fixed',delay_ms=500)))
+            for mode in NEW_RUN_MODES:
+                args=SimpleNamespace(name='player',exposure_ms=200,questions=480,spacing=96,
+                    skip_practice=True,timeout=5,sampling=mode,preferences_path=path)
+                menu=StartMenu(self.display,args)
+                self.assertEqual(menu.advanced['delay_mode'],'auto',mode)
+                menu.submit()
+                self.assertEqual(menu.result['advanced']['delay_mode'],'auto',mode)
+
+    def test_fit_text_bounds_and_disabled_fixed_size(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS,validate
+        from stimulus_preview import fitted_font
+        from game_core import stimulus_sizes
+        pg=self.display.pg
+        settings=validate(dict(DEFAULTS,fit_text_to_square=True,operations='+-*/'))
+        font,size=fitted_font(pg,settings,16)
+        self.assertGreaterEqual(size,4)
+        self.assertTrue(all(w<=12 and h<=12 for w,h in stimulus_sizes(font,settings)))
+        _,large=fitted_font(pg,settings,128)
+        self.assertGreater(large,size)
+        _,limited=fitted_font(pg,{**settings,'fit_font_max':20},128)
+        self.assertEqual(limited,20)
+        _,minimum=fitted_font(pg,{**settings,'fit_font_min':32},16)
+        self.assertEqual(minimum,32)  # The preview warns when the minimum prevents fitting.
+        menu=AdvancedMenu(self.display,settings);menu.preview_spacing=16
+        menu.select_tab('Text');menu.draw()
+        original=menu.values['font_size'];menu.active='font_size'
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_9,unicode='9'))
+        self.assertEqual(menu.values['font_size'],original)
+        menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['fit_text'].center))
+        self.assertEqual(menu.values['fit_text_to_square'],'False')
+        with self.assertRaises(ValueError):validate(dict(fit_font_min=100,fit_font_max=20))
+
+    def test_wall_debug_accepts_16_pixels_and_saves_fit_settings(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from pause_menu import PauseMenu
+        from test_wall_break import session
+        from game_core import load_session
+        s=session()
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'wall.json'
+            menu=PauseMenu(self.display,s,path)
+            menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='16',
+                fit_text_to_square=True,fit_font_min='4',fit_font_max='512'))
+            self.assertEqual(s['spacing'],16)
+            self.assertTrue(s['advanced']['fit_text_to_square'])
+            self.assertEqual(self.display.wall_text_spacing,16)
+            self.assertEqual(load_session(path)['advanced'],s['advanced'])
+            self.assertEqual(s['trials'],[])
 
     def test_crack_opacity_blends_and_validates(self):
         from wall_break import draw_cracks
@@ -162,6 +238,29 @@ class DisplayTests(unittest.TestCase):
             self.assertEqual(session['fixation_ms'],500)
             self.assertNotEqual(compatibility(session),compatibility(original))
             self.assertFalse((Path(directory)/'player_settings.json').exists())
+
+    def test_wall_debug_keeps_invalid_values_visible(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from pause_menu import PauseMenu
+        from advanced_settings import AdvancedMenu
+        from test_wall_break import session
+        s=session();seen=[]
+        def show(menu):
+            menu.draw();seen.append(menu.error)
+            self.assertIn('wall_explode_radius',menu.boxes)
+            if len(seen)==1:
+                return dict(delay_mode='auto',delay_ms=500,wall_spacing='15')
+            if len(seen)==2:
+                self.assertIn('pixels for this screen and font',menu.error)
+                return dict(delay_mode='auto',delay_ms=500,wall_spacing='9999')
+            self.assertIn('pixels for this screen and font',menu.error)
+            return None
+        with TemporaryDirectory() as directory:
+            with patch.object(AdvancedMenu,'show',autospec=True,side_effect=show):
+                PauseMenu(self.display,s,Path(directory)/'run.json').open_debug()
+        self.assertEqual(len(seen),3)
+        self.assertFalse(s.get('wall_grid_changes'))
 
     def test_wall_debug_resize_retargets_the_paused_question(self):
         from pathlib import Path
@@ -307,6 +406,20 @@ class DisplayTests(unittest.TestCase):
         with patch.object(display.pg.display, 'flip', flip), patch.object(display, 'events', events):
             result = display.trial(target, exposure, timeout, 'measurement', 1)
         return result
+
+    def test_trials_use_and_record_fitted_wall_font(self):
+        from advanced_settings import DEFAULTS
+        self.display.configure(dict(DEFAULTS,fit_text_to_square=True,operations='+-*/'))
+        self.display.wall_text_spacing=16
+        row=self.run_trial([self.display.pg.K_5])
+        self.assertLess(row['rendered_font_size'],16)
+        font=self.display._fitted_font
+        second=self.run_trial([self.display.pg.K_5],target=dict(kind='peripheral',cell=1,x=96,y=80,a=45,b=9,operation='/'))
+        self.assertEqual(second['rendered_font_size'],row['rendered_font_size'])
+        self.assertIs(self.display._fitted_font,font)
+        self.display.configure(DEFAULTS)
+        fixed=self.run_trial([self.display.pg.K_5])
+        self.assertEqual(fixed['rendered_font_size'],32)
 
     def test_first_answer_and_fixed_exposure(self):
         self.display.advanced['timing_check'] = 'strict'

@@ -150,18 +150,18 @@ class ScreenSizeTests(unittest.TestCase):
             customized=args_for(directory,advanced={**DEFAULTS,'font_size':40})
             self.assertIsNone(StartMenu(self.display(3840,2160),customized).size_suggestion())
 
-    def test_modes_that_cannot_fit_are_not_offered_on_a_tiny_screen(self):
+    def test_small_wall_boxes_allow_small_screens_but_still_need_three_rows(self):
         with TemporaryDirectory() as directory:
-            display=self.display(320,240);pg=display.pg
+            display=self.display(320,240)
+            menu=StartMenu(display,args_for(directory,sampling='wall_break'))
+            self.assertEqual(menu.mode,'wall_break')
+            self.assertEqual(menu.mode_problem('wall_break'),'')
+            self.assertIn('wall_break',menu.selectable_modes())
+            display=self.display(320,120)
             menu=StartMenu(display,args_for(directory,sampling='wall_break'))
             self.assertNotEqual(menu.mode,'wall_break')
             self.assertTrue(menu.mode_problem('wall_break'))
-            self.assertEqual(menu.mode_problem('adaptive'),'')
             self.assertNotIn('wall_break',menu.selectable_modes())
-            menu.screen='setup';menu.draw()
-            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.mode_buttons['wall_break'].center))
-            self.assertNotEqual(menu.mode,'wall_break')
-            self.assertTrue(menu.error)
 
     def test_fixation_cross_length_is_a_saved_setting_with_the_legacy_default(self):
         display=self.display(400,300);pg=display.pg

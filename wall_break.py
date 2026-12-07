@@ -21,8 +21,35 @@ def rule_summary(difficulty):
     return f'{rule["hits_to_break"]} correct to break; {rule["revival_misses"]} wrong to revive neighbors.'
 
 
+def spacing_limits(width,height,text_width,text_height):
+    return 16,math.floor(min(width,height-80)/3)
+
+
+def explosion_state(session,radius):
+    """Clear tile centers within a pixel radius, without inventing answer records."""
+    maximum=math.ceil(math.hypot(session['width']/2,session['height']/2))
+    if not 0<radius<=maximum:
+        raise ValueError(f'Explosion radius must be 1-{maximum} pixels (0 disables it).')
+    cleared,_,_,stack,mistakes,waits,damage=board_details(session,include_waits=True,include_damage=True)
+    columns,rows=layout(session)
+    cells={row*columns+col for row in range(rows) for col in range(columns)
+           if math.hypot((col-columns//2)*session['spacing'],(row-rows//2)*session['spacing'])<=radius}
+    added=cells-cleared
+    if len(cleared|cells)==columns*rows:
+        raise ValueError('Explosion would clear the whole board. Use a smaller radius to leave test targets.')
+    # Debug clears are not player-earned breaks and must not enter the center-miss undo stack.
+    changes=session.get('wall_grid_changes',[])
+    previous=changes[-1] if changes else {}
+    start=previous.get('after_measured_answers',0)
+    tried=set(previous.get('state',{}).get('tried',[]))
+    tried.update(r['cell'] for r in measured_trials(session)[start:] if r['kind']=='peripheral')
+    return dict(cleared=sorted(cleared|cells),stack=stack,
+                mistakes={str(c):n for c,n in mistakes.items()},damage={str(c):n for c,n in damage.items() if c not in cells},
+                waits={str(c):n for c,n in waits.items() if c not in cells},tried=sorted(tried)),len(added)
+
+
 def board_layout(width,height,text_width,text_height,requested_spacing):
-    spacing=max(requested_spacing,text_width+16,text_height+16,48)
+    spacing=max(requested_spacing,16)
     columns=int(width//spacing);rows=int((height-80)//spacing)
     columns-=1-columns%2;rows-=1-rows%2
     if min(columns,rows)<3:raise ValueError('Screen is too small for the Wall Break board.')
@@ -111,8 +138,10 @@ def board_details(session,include_waits=False,include_damage=False):
         stack=change['state']['stack'].copy()
         attempts=sum(record['kind']=='peripheral' for record in records[:start])
     available=set().union(*(neighboring_cells(cell,columns,rows) for cell in cleared))-cleared
-    waits={};tried=set()
-    damage={};rule=rules(session)
+    state=changes[-1]['state'] if changes else {}
+    waits={int(c):n for c,n in state.get('waits',{}).items()};tried=set(state.get('tried',[]))
+    mistakes={int(c):n for c,n in state.get('mistakes',{}).items()}
+    damage={int(c):n for c,n in state.get('damage',{}).items()};rule=rules(session)
     for index,record in enumerate(records[start:],start):
         if include_waits:
             before=cleared.copy()

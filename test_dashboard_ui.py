@@ -33,7 +33,7 @@ function element(){return {dataset:{},value:'',checked:false,innerHTML:'',textCo
     classList:{toggle(){},add(){},remove(){}},append(...nodes){this.children.push(...nodes)},
     replaceChildren(...nodes){this.children=nodes},setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]},removeAttribute(k){delete this[k]},addEventListener(){}}}
 const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
-$('group').value='operation';$('quality').checked=true;
+$('group').value='operation';$('quality').checked=/\bchecked\b/.test(html.match(/<input id="quality"[^>]*>/)[0]);
 const overrides=['play','measurement','analysis','technical'].map(k=>({...element(),dataset:{override:k}}));
 const pages=['overview','runs','compare','live','data'].map(k=>({...element(),dataset:{page:k}}));
 const nav=pages.map(p=>({...element(),href:'#'+p.dataset.page}));
@@ -44,6 +44,10 @@ const storage=new Map(),context={document:{body:element(),getElementById:$,creat
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
 vm.createContext(context);vm.runInContext(source,context);
 const read=s=>vm.runInContext(s,context),original=read('JSON.stringify(runs)'),selection=read('JSON.stringify([...selected])');
+assert.equal($('quality').checked,false);
+assert.equal(read('clean([{reliable:false},{reliable:true},{reliable:null}]).length'),3);
+$('quality').checked=true;
+assert.equal(read('clean([{reliable:false},{reliable:true},{reliable:null}]).length'),2);
 assert.equal($('audience').value,'standard');
 for(const name of ['gamer','science','share','standard']){
     $('audience').value=name;$('audience').onchange();

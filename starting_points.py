@@ -35,6 +35,16 @@ def snapshot_session(session, question):
         snapshot['trials'] = snapshot['trials'][:end]
     snapshot['statistics_start_index'] = min(
         snapshot.get('statistics_start_index', 0), len(snapshot['trials']))
+    snapshot.pop('pending_timing_warning',None)
+    snapshot.pop('timing_warning_state',None)
+    exposure_changes=snapshot.get('exposure_changes',[])
+    for change in reversed(exposure_changes):
+        if change['after_trial']>len(snapshot['trials']):
+            snapshot['exposure_ms']=change['before']
+            from timing import exposure_plan
+            snapshot['exposure_plan']=exposure_plan(change['before'],snapshot.get('display_settings',{}))
+    if exposure_changes:
+        snapshot['exposure_changes']=[c for c in exposure_changes if c['after_trial']<=len(snapshot['trials'])]
     changes = snapshot.get('timing_changes', [])
     for change in reversed(changes):
         if change.get('after_measured_answers', 0) > question:

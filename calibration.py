@@ -10,7 +10,6 @@ from timing import calibration_durations, exposure_plan
 from advanced_settings import DEFAULT_KEY_BINDINGS, key_label
 
 DURATIONS = [150, 250, 350, 500, 750, 1000]
-MAX_REJECTED_PAIRS = 8
 
 
 def timing_interrupted(session):
@@ -34,25 +33,19 @@ def recover_timing_interruption(session):
 
 
 def block_progress(session,block_id):
-    """Accept whole center/peripheral pairs; retain rejected attempts for audit.
-
-    Replacing a pair preserves fixation alternation even when the peripheral
-    presentation was faulty. A lone saved center is completed after resume.
-    """
+    """Accept completed pairs, keeping timing flags as diagnostic information."""
     attempts=[r for r in session['trials'] if r.get('calibration_block')==block_id]
-    accepted=[];rejected=0
+    accepted=[]
     for i in range(0,len(attempts)-1,2):
         pair=attempts[i:i+2]
-        bad=session.get('display_settings',{}).get('sync_verified') and any(r.get('timing_reliable') is False for r in pair)
         for row in pair:
             row.setdefault('calibration_slot',i//2)
-            row['calibration_accepted']=not bad
-            if bad:row['calibration_exclusion']='timing_fault_in_pair'
-        if bad:rejected+=1
-        else:accepted.extend(pair)
+            row['calibration_accepted']=True
+            row.pop('calibration_exclusion',None)
+        accepted.extend(pair)
     pending=attempts[-1:] if len(attempts)%2 else []
     if pending:pending[0].setdefault('calibration_slot',len(attempts)//2)
-    return accepted,pending,rejected
+    return accepted,pending,0
 
 
 def passed(rows):
@@ -99,7 +92,6 @@ def calibrate(display, session, path):
         block_id = len(state['blocks'])
         count = 32 if stage == 'confirm' else 16
         rows,pending,rejected = block_progress(session,block_id)
-        initial_rejected=rejected
         save_session(path,session)
         display.message([f'Peripheral calibration: {duration:.2f} ms ({stage})',
                          f'Questions alternate center and {state["radius_px"]} pixels away in eight directions.',
@@ -130,15 +122,10 @@ def calibrate(display, session, path):
             session['trials'].append(row)
             rows,pending,rejected=block_progress(session,block_id)
             save_session(path,session)
-            if rejected-initial_rejected>=MAX_REJECTED_PAIRS:
-                state['timing_pause_count']=state.get('timing_pause_count',0)+1
-                session['status']='paused'
-                save_session(path,session)
-                display.message(['Calibration saved: repeated display timing interruptions.',
-                                 f'{len(rows)} clean answers retained in this block; faulty pairs were excluded.',
-                                 'Close heavy background tasks, then use Previous runs > Continue.',
-                                 'Exposure has not been selected. Press Space to exit.'])
-                return False
+            from timing import check_persistent_timing
+            check_persistent_timing(display,session,path)
+            if state['duration']!=duration:
+                return calibrate(display,session,path)
         success = passed(rows)
         state['blocks'].append(dict(stage=stage,exposure_ms=duration,count=count,passed=success,
             rejected_pairs=rejected,
@@ -203,7 +190,8 @@ def calibrate(display, session, path):
         save_session(path,session)
     from player_settings import remember_calibrated_exposure
     remembered=remember_calibrated_exposure(display,session,path)
-    display.message([f'Calibration confirmed: {session["exposure_ms"]:.2f} ms.',
+    display.message([f'Manually selected exposure: {session["exposure_ms"]:.2f} ms.' if state.get('manual_override') else
+                     f'Calibration confirmed: {session["exposure_ms"]:.2f} ms.',
                      'This duration will stay fixed throughout your test.',
                      ('Saved as the fixed-exposure default for this monitor.' if remembered else
                       'Monitor could not be identified; this exposure cannot be saved as a default.'),

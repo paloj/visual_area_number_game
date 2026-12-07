@@ -35,6 +35,16 @@ class FolderResultsTests(unittest.TestCase):
             answer(resized,next_pair(resized),True)
             from game_core import save_session
             save_session(path,resized)
+            exploded=wall_session();exploded.update(wall_break_version=4,created_at='2026-12-06',wall_difficulty='medium')
+            from game_core import adaptive_targets
+            import random
+            middle=exploded['rows']//2*exploded['columns']+exploded['columns']//2
+            distant=middle+3
+            answer(exploded,adaptive_targets(exploded,distant,'wall_break',random.Random(1),0),True)
+            explosion_path=folder/'exploded.json'
+            PauseMenu(display,exploded,explosion_path).apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_explode_radius=100))
+            answer(exploded,adaptive_targets(exploded,distant,'wall_break',random.Random(2),0),True)
+            save_session(explosion_path,exploded)
             expected=build_data(folder)
             fixture=folder/'expected.txt';fixture.write_text(json.dumps(dict(expected=expected,defaults=DEFAULTS)),encoding='utf-8')
             self.run_js(r"""

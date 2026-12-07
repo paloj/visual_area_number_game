@@ -7,6 +7,15 @@ from player_settings import load_preferences,save_preferences,load_key_bindings
 
 
 class PlayerSettingsTests(unittest.TestCase):
+    def test_old_fixed_default_migrates_but_new_explicit_fixed_persists(self):
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            path.write_text(json.dumps(dict(delay_mode='fixed',delay_ms=500)))
+            self.assertEqual(load_preferences(path)['delay_mode'],'auto')
+            save_preferences(path,'Player',dict(DEFAULTS,delay_mode='fixed'))
+            self.assertEqual(load_preferences(path)['delay_mode'],'fixed')
+            self.assertEqual(DEFAULTS['delay_mode'],'auto')
+
     def test_exposure_profiles_survive_other_preference_saves(self):
         from player_settings import load_exposure_profiles,save_monitor_exposure
         with TemporaryDirectory() as directory:

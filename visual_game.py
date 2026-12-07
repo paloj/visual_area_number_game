@@ -176,6 +176,7 @@ class Display:
     def configure(self, settings):
         self.advanced=validate_advanced(settings)
         self.font=self.pg.font.Font(None,self.advanced['font_size'])
+        self._fitted_font_key=None
 
     def check_timing(self):
         metadata=display_metadata(self.pg)
@@ -280,7 +281,16 @@ class Display:
         plan=exposure_plan(exposure_ms,self.timing)
         frames=plan['exposure_frames']
         shown_question = question_text(target)
-        text = self.font.render(shown_question, True, rgb(self.advanced['text_hex']))
+        font=self.font
+        spacing=getattr(self,'wall_text_spacing',None)
+        if spacing and self.advanced.get('fit_text_to_square'):
+            from stimulus_preview import fitted_font
+            key=(spacing,self.advanced['fit_font_min'],self.advanced['fit_font_max'],self.advanced['operations'])
+            if getattr(self,'_fitted_font_key',None)!=key:
+                self._fitted_font,self._fitted_font_size=fitted_font(pg,self.advanced,spacing)
+                self._fitted_font_key=key
+            font=self._fitted_font
+        text = font.render(shown_question, True, rgb(self.advanced['text_hex']))
         # Prepare both surfaces before timing starts. No font rendering during exposure.
         self.trial_background(phase);self.fixation();blank=self.screen.copy()
         self.trial_background(phase)
@@ -360,8 +370,8 @@ class Display:
                     timing_mode='frame_counted' if frames else 'software_timer',
                     present_intervals_ms=[round(v,4) for v in intervals],
                     input_poll_bound_ms=self.timing.get('frame_ms') if frames else None,
-                    question_text=shown_question,pre_question_delay_ms=delay_ms,
-                    delay_mode=self.advanced.get('delay_mode','fixed'),
+                    question_text=shown_question,rendered_font_size=(self._fitted_font_size if spacing and self.advanced.get('fit_text_to_square') else self.advanced['font_size']),pre_question_delay_ms=delay_ms,
+                    delay_mode=self.advanced.get('delay_mode','auto'),
                     actual_exposure_ms=round(actual, 3), response=response,
                     outcome=outcome, correct=outcome == "answer" and
                     response == question_answer(target), response_ms=round(rt, 3))
@@ -641,9 +651,13 @@ def _run_once(args):
         def on_pause(open_report=False):
             resume_timer=wall_timer.pause('heatmap' if open_report else 'pause_menu') if wall_timer else False
             pause_session(display,session,path,open_report)
-            record_display_check(display,session,path)
+            # Keep the existing presentation plan after an acknowledged timing warning.
+            # A fresh cadence probe could otherwise reject the very jitter the player accepted.
+            if not session.get('pending_timing_warning'):
+                record_display_check(display,session,path)
             if resume_timer:wall_timer.start()
         display.on_pause=on_pause
+        display.wall_text_spacing=session.get('spacing') if session.get('sampling')=='wall_break' else None
         display.calibration_active=session.get('exposure_ms') is None
         display.intro_active=True
         record_display_check(display,session,path)
@@ -775,6 +789,8 @@ def _run_once(args):
             save_session(path, session)
             if wall and hasattr(display,'wall_feedback'):display.wall_feedback(row)
             if finished:break
+            from timing import check_persistent_timing
+            check_persistent_timing(display,session,path)
         if wall_timer:wall_timer.stop()
         session["status"] = "no_peripheral_success" if no_success else "complete"
         save_session(path, session)

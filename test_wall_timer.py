@@ -105,5 +105,5 @@ class WallTimerTests(unittest.TestCase):
             now[0]+=86400;TimedDisplay.leave=False;args.resume=path
             run(args);finished=load_session(path)
             self.assertEqual(finished['wall_active_play_seconds'],2*len(finished['trials'])+1)
-            self.assertEqual(finished['wall_pause_count'],1)
+            self.assertEqual(finished['wall_pause_count'],1+(len(finished['trials'])-1)//48)
             self.assertEqual(finished['status'],'complete')

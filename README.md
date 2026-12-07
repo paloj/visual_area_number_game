@@ -173,17 +173,20 @@ index. `actual_exposure_ms` remains a compatibility alias for the **software** m
 it does not measure light from the monitor. JSON saves full interval arrays and display
 check history; CSV includes the timing summary and flags.
 
-Flags identify unverified synchronization, missed refreshes, abnormally short
-presentation intervals, unstable onset, and total exposure mismatch. Individual
-trial checks use half-frame tolerances. Heatmaps explicitly count flagged and old
-unchecked trials; flagged answers remain included in accuracy and sampling decisions,
-so they must not be treated as clean benchmark data. During calibration, a faulty
-trial excludes its entire center/peripheral pair from scoring. Fresh questions
-replace that pair at the same duration and location, preserving center/peripheral
-alternation. All attempts and exclusion markers remain saved. After eight rejected
-pairs in one block during a visit, calibration saves progress and exits for later
-continuation through Previous runs > Continue. Clean answers are retained. Earlier
-calibrations stopped by the old single-fault rule can also be continued this way.
+Timing flags are diagnostic information: flagged answers remain included in calibration,
+accuracy, heatmaps and sampling decisions. Strict checks record smaller deviations;
+relaxed checks tolerate more timestamp jitter. Timing counts remain visible in reports.
+
+During calibration and measurement, the game pauses only for persistent large exposure
+errors: at least 10 of the last 20 timed answers differ from their refresh-aligned
+planned exposure by at least 20 ms or 15%, whichever is larger. Requested-to-planned
+whole-frame rounding does not count as an error. The warning shows mean requested,
+planned and actual software exposure, with Continue unchanged, Adjust timing settings,
+and Return to main menu choices. Exposure is never automatically changed by the warning.
+Explicit adjustments are recorded; past answers retain their original exposure.
+Continuing suppresses similar warnings for that saved session unless deviation doubles,
+using a fresh 20-answer window. Warning pauses are saved and excluded from Wall Break
+play time. These thresholds are development heuristics, not validated scientific limits.
 
 If sync cannot be established, the game permits an explicitly flagged exploratory
 run using its software timer at 150 ms or longer. Short calibration is disabled,
@@ -753,7 +756,7 @@ The report includes central/peripheral accuracy, spatial coverage, measured-cell
 heatmaps, timing flags, correct-response mean/median/90th percentile, question and
 answer difficulty with Wilson 95% intervals, Z/1 comparisons, expected-answer
 repeats, and saved Wall Break time/pause counts. Practice is excluded. Flagged timing
-is excluded by default; unknown timing is retained and explicitly counted. Difficulty
+is included by default and explicitly counted; the dashboard offers an optional exclusion filter. Unknown timing is retained and explicitly counted. Difficulty
 comparisons are descriptive: position, exposure and sampling can affect the results.
 Sequence statistics describe each selected run separately, including inherited history.
 The portable HTML includes player names and results; review it before sharing.
@@ -836,14 +839,15 @@ Wall Break, whole-screen sampling, and gap-filling runs keep their existing rule
 
 ### Delay before each question
 
-**Customize > Pacing** offers **Fixed** (0-5000 ms, default 500 ms) and **Auto**.
+**Customize > Pacing** defaults to **Auto** in every mode. **Fixed** (0-5000 ms) is an explicit override.
 Auto uses twice the upcoming question's refresh-aligned planned exposure: for
 example, 150 ms gives 300 ms, and 250 ms gives 500 ms. The fixed value is retained
 but ignored in Auto. Calibration follows the same policy as its exposure changes.
 This controls the fixation period; key release, saving, feedback, and display
 synchronization can add time after an answer. Exposure itself does not change.
-Settings persist for new games and are saved with each run; continuing an older
-run keeps its original fixed 500 ms delay. Each new trial records its configured
+Settings persist for new games and are saved with each run. Old preferences using
+the former Fixed / 500 ms default migrate once to Auto; later explicit Fixed choices
+are remembered. Continuing a run retains its explicitly saved pacing mode. Each new trial records its configured
 delay, and analysis separates runs with different pacing policies.
 
 ### Pause-menu development controls
@@ -855,8 +859,18 @@ stay unchanged. The saved run retains each pacing change with its previous/new
 values and completed-answer count. Reports label these runs **[timing changed]**
 and keep them separate from runs with unchanged settings, even if pacing is later
 restored to its original value. Resume keeps the latest saved pacing.
-Wall Break also offers **Wall box size (pixels)** here; resizing and its approximate
-progress transfer apply only to this run and are recorded for resume and starting points.
+Wall Break has a **Wall** tab with **Wall box size** and **Explode radius from center**.
+The box-size label shows the valid range for the screen and font. Invalid values
+keep the menu open with an error so they can be corrected.
+
+Set an explosion radius in pixels and press Apply to clear squares whose centers
+fall within that distance of screen center; 0 disables the action. It must leave
+some uncleared squares for testing. Existing answers are untouched, outside cracks
+and mistake counts are preserved, and pending targets move onto available squares.
+Explosions are saved as debug actions and mark board-clear timing as incomplete;
+they do not create correct answers or player-earned breaks. The radius resets to
+0 when reopening the menu. Resizing and explosions apply only to this run and
+are recorded for resume and starting points.
 
 ### Selecting a previous run
 
@@ -909,3 +923,21 @@ or open the folder picker. Background refresh never opens a permission prompt.
 The live worker stops when returning to the main menu or exiting; Live updates Off
 also disables this route. Browser/OS network policies may still restrict a local
 connection independently of folder permissions.
+
+
+### Wall box and question text sizing
+
+Wall Break boxes can be as small as **16 pixels**, independently of the question
+font. Fixed-size text may extend across neighboring squares. The new-game setup,
+Customize Appearance/Text tabs, and pause debug Wall/Text tabs show a scaled preview
+of the central square, neighboring squares and the text together; their proportions
+are preserved and overlap is indicated.
+
+**Fit text to square** disables the fixed font input for Wall Break and uses the
+largest font that fits the entire enabled question pool inside the square (with
+2 pixels of padding on each side). A single font size is used for all questions,
+including calibration. The default minimum and maximum are **4 and 512 pixels**;
+the configurable range is 4-1024. If the chosen minimum prevents fitting, the preview
+warns about overlap. The saved fixed font remains available when fitting is disabled.
+These settings persist and are stored with results. Each presented trial records
+its rendered font size; debug changes are also recorded in the run history.
