@@ -22,11 +22,11 @@ def args_for(directory,**extra):
 
 def rectangles(menu):
     found=[]
-    for name in ('landing_buttons','controls','boxes','buttons','cells','actions','suggestion_boxes'):
+    for name in ('landing_buttons','controls','mode_buttons','boxes','buttons','cells','actions','suggestion_boxes'):
         value=getattr(menu,name,None)
         if isinstance(value,dict):found+=list(value.values())
         elif isinstance(value,list):found+=value
-    return found+[getattr(menu,name) for name in ('toggle','advanced_button','start','load_point','quit','back_box')
+    return found+[getattr(menu,name) for name in ('toggle','advanced_button','start','load_point','quit','back_box','reset_exposure')
                   if getattr(menu,name,None) is not None]
 
 
@@ -159,10 +159,9 @@ class ScreenSizeTests(unittest.TestCase):
             self.assertEqual(menu.mode_problem('adaptive'),'')
             self.assertNotIn('wall_break',menu.selectable_modes())
             menu.screen='setup';menu.draw()
-            for _ in range(3):
-                menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.controls['mode'].center))
-                self.assertNotEqual(menu.mode,'wall_break')
-                menu.draw()
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.mode_buttons['wall_break'].center))
+            self.assertNotEqual(menu.mode,'wall_break')
+            self.assertTrue(menu.error)
 
     def test_fixation_cross_length_is_a_saved_setting_with_the_legacy_default(self):
         display=self.display(400,300);pg=display.pg

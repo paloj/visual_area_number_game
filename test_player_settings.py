@@ -7,6 +7,18 @@ from player_settings import load_preferences,save_preferences,load_key_bindings
 
 
 class PlayerSettingsTests(unittest.TestCase):
+    def test_exposure_profiles_survive_other_preference_saves(self):
+        from player_settings import load_exposure_profiles,save_monitor_exposure
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            save_monitor_exposure(path,'monitor-A','manual_ms',183.3333)
+            save_preferences(path,'Player',DEFAULTS)
+            self.assertEqual(load_exposure_profiles(path),{'monitor-A':{'manual_ms':183.3333}})
+            save_monitor_exposure(path,'monitor-A','calibrated_ms',200)
+            self.assertEqual(load_exposure_profiles(path),{'monitor-A':{'calibrated_ms':200}})
+            self.assertFalse(save_monitor_exposure(path,None,'manual_ms',300))
+            self.assertEqual(load_exposure_profiles(path),{'monitor-A':{'calibrated_ms':200}})
+
     def test_key_bindings_persist_and_invalid_saved_bindings_fall_back(self):
         with TemporaryDirectory() as directory:
             path=Path(directory)/'player_settings.json'

@@ -413,6 +413,10 @@ def practice(display, session, path):
                          "Start a new session to try again. Press Space to exit."])
         return False
     save_session(path, session)
+    from player_settings import remember_calibrated_exposure
+    if not remember_calibrated_exposure(display,session,path):
+        display.message(['Monitor could not be identified; calibration cannot be saved as a default.',
+                         'Press Space to continue.'])
     return True
 
 
@@ -546,7 +550,13 @@ def _run_once(args):
             if not getattr(args, "no_menu", False):
                 from start_menu import StartMenu
                 args.preferences_path=Path(args.output)/'player_settings.json'
-                settings = StartMenu(display, args).show()
+                if getattr(args,'_menu_used',False):
+                    args.exposure_ms=None;args.skip_practice=True
+                menu=StartMenu(display, args)
+                if hasattr(display,'check_timing'):
+                    menu.set_display_timing(display.check_timing())
+                settings = menu.show()
+                args._menu_used=True
                 if settings is None:
                     return
                 for key, value in settings.items():

@@ -1,5 +1,6 @@
 """Small local preferences, separate from immutable session settings."""
 import json
+import math
 from pathlib import Path
 from game_core import replace_file
 from advanced_settings import (validate, DEFAULTS, validate_key_bindings, DEFAULT_KEY_BINDINGS,
@@ -49,6 +50,57 @@ def load_key_bindings(path):
     return load_preferences(path).get('key_bindings',dict(DEFAULT_KEY_BINDINGS))
 
 
+def load_exposure_profiles(path):
+    if path is None:return {}
+    try:
+        data=json.loads(Path(path).read_text(encoding='utf-8'))
+        profiles=data.get('exposure_profiles',{}) if isinstance(data,dict) else {}
+    except (OSError,ValueError):
+        return {}
+    if not isinstance(profiles,dict):return {}
+    result={}
+    for key,profile in profiles.items():
+        if not isinstance(key,str) or not isinstance(profile,dict):continue
+        valid={}
+        for field in ('manual_ms','calibrated_ms'):
+            value=profile.get(field)
+            if type(value) in (int,float) and math.isfinite(value) and 0<value<=60000:
+                valid[field]=value
+        if valid:result[key]=valid
+    return result
+
+
+def save_monitor_exposure(path, monitor_id, field, value):
+    if path is None or not monitor_id:return False
+    if field not in ('manual_ms','calibrated_ms'):
+        raise ValueError('Unknown exposure preference.')
+    if value is not None and (type(value) not in (int,float) or not math.isfinite(value) or not 0<value<=60000):
+        raise ValueError('Invalid exposure preference.')
+    path=Path(path)
+    try:
+        data=json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(data,dict):raise ValueError('Invalid player preferences.')
+    except FileNotFoundError:
+        data={}
+    profiles=load_exposure_profiles(path)
+    profile=profiles.setdefault(monitor_id,{})
+    if value is None:profile.pop(field,None)
+    else:profile[field]=value
+    if field=='calibrated_ms':profile.pop('manual_ms',None)
+    data['exposure_profiles']=profiles
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')
+    replace_file(temporary,path)
+    return True
+
+
+def remember_calibrated_exposure(display, session, path):
+    timing=getattr(display,'timing',session.get('display_settings',{}))
+    return save_monitor_exposure(Path(path).parent/'player_settings.json',
+                                 timing.get('monitor_id'),'calibrated_ms',session['exposure_ms'])
+
+
 def save_preferences(path,name,advanced,key_bindings=None,app=None,spacing=None):
     """Save preferences; app settings already on disk are kept unless new ones are supplied."""
     if path is None:return
@@ -58,6 +110,8 @@ def save_preferences(path,name,advanced,key_bindings=None,app=None,spacing=None)
               key_bindings=validate_key_bindings(key_bindings or DEFAULT_KEY_BINDINGS),**app)
     if spacing is None:spacing=load_preferences(path).get('spacing')
     if type(spacing) is int and spacing>0:data['spacing']=spacing
+    profiles=load_exposure_profiles(path)
+    if profiles:data['exposure_profiles']=profiles
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temporary=path.with_suffix('.tmp')
     temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')

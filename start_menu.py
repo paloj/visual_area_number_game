@@ -7,11 +7,13 @@ from game_core import adaptive_layout, question_text, stimulus_sizes
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
 from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
 from wall_break import DIFFICULTIES, rule_summary
-from player_settings import load_preferences,save_preferences,load_app_settings,ADVANCED_FIELDS
+from player_settings import (load_preferences,save_preferences,load_app_settings,ADVANCED_FIELDS,
+                             load_exposure_profiles,save_monitor_exposure)
+from timing import exposure_plan
 from ui_scale import DEFAULT_STIMULUS, screen_key, suggested_stimulus
 
 MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
-NEW_RUN_MODES = ('adaptive','whole_screen','wall_break')
+NEW_RUN_MODES = ('adaptive','wall_break','whole_screen')
 MODE_DESCRIPTIONS = {
     'adaptive': 'Build a map outward from successful regions.',
     'whole_screen': 'Distribute measurements across the entire screen.',
@@ -22,12 +24,12 @@ MODE_DESCRIPTIONS = {
 def validate_settings(values, skip_practice, timeout_ms, width, height, text_size, adaptive=True):
     name = values['name'].strip() or 'player'
     try:
-        exposure = int(values['exposure'])
+        exposure = float(values['exposure'])
         questions = int(values['questions'])
         spacing = int(values['spacing'])
     except ValueError:
-        raise ValueError('Exposure, question budget, and spacing must be whole numbers.')
-    if not 1 <= exposure <= timeout_ms:
+        raise ValueError('Enter a number for exposure and whole numbers for question budget and spacing.')
+    if not math.isfinite(exposure) or not 1 <= exposure <= timeout_ms:
         raise ValueError('Exposure must be positive and no longer than the response timeout.')
     if questions < 2 or questions % 2:
         raise ValueError('Question budget must be an even number, at least 2.')
@@ -61,11 +63,14 @@ class StartMenu:
         self.display.app_settings=self.app_settings
         if hasattr(self.display,'apply_app_settings'):self.display.apply_app_settings(self.app_settings)
         self.display.key_bindings=self.key_bindings
-        self.values = dict(name=args.name, exposure=str(args.exposure_ms or 200),
+        self.explicit_exposure=args.exposure_ms
+        self.monitor_id=None
+        self.default_exposure=180.0
+        self.values = dict(name=args.name, exposure='180',
                            questions=str(args.questions), spacing=str(args.spacing))
         if args.spacing==DEFAULT_STIMULUS['spacing'] and 'spacing' in remembered:
             self.values['spacing']=str(remembered['spacing'])
-        self.skip_practice = args.skip_practice
+        self.skip_practice = args.skip_practice if args.exposure_ms is not None else True
         self.advanced={**DEFAULTS,**getattr(args,'advanced',{})}
         if args.name in ('player','',None):self.values['name']=remembered.get('name','player')
         for key in ADVANCED_FIELDS:
@@ -93,9 +98,31 @@ class StartMenu:
         self.suggestion_boxes = {}
         self.landing_actions = ('new','previous','advanced','results','quit')
         self.landing_selected = 0
+        self.set_display_timing(getattr(display,'timing',{}))
         if self.mode in NEW_RUN_MODES and self.mode_problem(self.mode):
             # Start on a mode this screen can run instead of one that would fail at Start.
             self.mode = next((mode for mode in NEW_RUN_MODES if not self.mode_problem(mode)),self.mode)
+
+    @staticmethod
+    def exposure_text(value):
+        return f'{value:.4f}'.rstrip('0').rstrip('.')
+
+    def set_display_timing(self,timing):
+        self.monitor_id=timing.get('monitor_id')
+        profile=load_exposure_profiles(self.preferences_path).get(self.monitor_id,{})
+        default=profile.get('calibrated_ms',180.0)
+        self.default_exposure=exposure_plan(default,timing)['planned_exposure_ms']
+        chosen=self.explicit_exposure if self.explicit_exposure is not None else profile.get('manual_ms',self.default_exposure)
+        self.values['exposure']=self.exposure_text(chosen)
+
+    def select_mode(self,mode):
+        if mode not in self.visible_modes():
+            self.error='This mode is hidden by the current interface settings.'
+        elif self.mode_problem(mode):
+            self.error=self.mode_problem(mode)
+        else:
+            self.mode=mode
+            self.error=''
 
     def draw_landing(self):
         d, pg = self.display, self.display.pg
@@ -189,57 +216,75 @@ class StartMenu:
         label('NEW RUN SETUP', left, top)
         label('1  Choose a mode and strategy', left, top+s(35), (160,178,200))
         self.controls = {}
-        mode_name=MODES[self.mode]
-        if not interface_features(self.app_settings)['play' if self.mode=='wall_break' else 'measurement']:
-            mode_name+=' (current selection retained)'
-        if self.mode not in NEW_RUN_MODES:
-            mode_name='Expand from center'
         problem=self.mode_problem(self.mode)
         preference_enabled=self.mode in ('adaptive','whole_screen')
         pace_enabled=self.mode=='adaptive'
         wall=self.mode=='wall_break'
+        self.mode_buttons={}
+        descriptions={'adaptive':('Expand from','successful regions.'),
+                      'wall_break':('Clear a visible','board with answers.'),
+                      'whole_screen':('Measure across','the whole screen.')}
+        button_width=(width-s(20))//3
+        for i,mode in enumerate(NEW_RUN_MODES):
+            x=left+i*(button_width+s(10))
+            box=pg.Rect(x,top+s(60),button_width,s(38));self.mode_buttons[mode]=box
+            enabled=mode in self.visible_modes() and not self.mode_problem(mode)
+            color=(38,121,111) if mode==self.mode else (35,75,100) if enabled else (24,34,47)
+            pg.draw.rect(d.screen,color,box,border_radius=s(7))
+            title=MODES[mode]
+            font=d.ui_font if d.ui_font.size(title)[0]<=box.width-s(12) else d.small_font
+            surface=font.render(title,True,(225,232,243) if enabled else (110,124,140))
+            d.screen.blit(surface,surface.get_rect(center=box.center))
+            for j,line in enumerate(descriptions[mode]):
+                d.screen.blit(d.small_font.render(line,True,(160,178,200)),
+                              (x+s(4),top+s(101)+j*s(17)))
         for key,text,x,y,w,enabled in [
-            ('mode',mode_name+'  v',left,top+s(67),width,True),
             ('wall_difficulty' if wall else 'preference',
              'Difficulty: '+self.wall_difficulty.title()+'  v' if wall else
              'Coverage: '+PREFERENCE_LABELS[self.preference]+'  v'
-             if preference_enabled else 'Coverage: selected by mode',left,top+s(113),(width-s(20))//2,preference_enabled or wall),
+             if preference_enabled else 'Coverage: selected by mode',left,top+s(143),(width-s(20))//2,preference_enabled or wall),
             ('pace','Expansion: '+PACE_LABELS[self.pace]+'  v'
-             if pace_enabled else 'Expansion: not applicable',left+(width+s(20))//2,top+s(113),(width-s(20))//2,pace_enabled)
+             if pace_enabled else 'Expansion: not applicable',left+(width+s(20))//2,top+s(143),(width-s(20))//2,pace_enabled)
         ]:
             box=pg.Rect(x,y,w,s(40)); self.controls[key]=box
             pg.draw.rect(d.screen,(35,75,100) if enabled else (24,34,47),box,border_radius=s(7))
             label(text,x+s(12),y+s(10),(225,232,243) if enabled else (110,124,140))
         if problem:
-            label('Not available on this screen. Try a smaller question size.',left,top+s(158),(255,160,140))
+            label('Not available on this screen. Try a smaller question size.',left,top+s(184),(255,160,140))
         else:
             label(rule_summary(self.wall_difficulty) if wall else MODE_DESCRIPTIONS.get(self.mode,'Build a map between saved measurements.'),
-                  left,top+s(158),(160,210,200))
-        label('2  Choose how exposure is set',left,top+s(189),(160,178,200))
-        self.toggle = pg.Rect(left, top+s(218), width-s(210), s(40))
+                  left,top+s(184),(160,210,200))
+        label('2  Choose how exposure is set',left,top+s(211),(160,178,200))
+        self.toggle = pg.Rect(left, top+s(238), width-s(210), s(40))
         pg.draw.rect(d.screen, (35,75,100), self.toggle, border_radius=s(7))
         label(('Fixed exposure  [selected]' if self.skip_practice else
-               'Calibrate exposure  [selected — recommended]'),left+s(16),top+s(228))
-        label('Click to switch',left+width-s(330),top+s(228),(160,178,200))
-        self.advanced_button=pg.Rect(left+width-s(195),top+s(218),s(195),s(40))
+               'Calibrate exposure  [selected — recommended]'),left+s(16),top+s(248))
+        label('Click to switch',left+width-s(330),top+s(248),(160,178,200))
+        self.advanced_button=pg.Rect(left+width-s(195),top+s(238),s(195),s(40))
         pg.draw.rect(d.screen,(35,75,100),self.advanced_button,border_radius=s(7))
-        label('Customize',self.advanced_button.x+s(12),top+s(228))
-        label('3  Run details',left,top+s(273),(160,178,200))
+        label('Customize',self.advanced_button.x+s(12),top+s(248))
+        label('3  Run details',left,top+s(282),(160,178,200))
         titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
         self.boxes={}
         if wall and self.active=='questions':self.active='spacing'
         for i,(key,title) in enumerate(self.visible_fields()):
-            y = top+s(300)+(i//2)*s(78)
+            y = top+s(306)+(i//2)*s(78)
             x = left+(i%2)*((width+s(20))//2)
             label(titles[[key for key,_ in self.fields].index(key)], x, y)
-            box = pg.Rect(x, y+s(27), (width-s(20))//2, s(40))
+            field_width=(width-s(20))//2
+            box = pg.Rect(x, y+s(27), field_width-s(100) if key=='exposure' else field_width, s(40))
             self.boxes[key] = box
             pg.draw.rect(d.screen, (29,42,60), box, border_radius=s(5))
             pg.draw.rect(d.screen, (90,185,215) if self.active == key else (66,82,102), box, 2, border_radius=s(5))
             label(self.values[key], x+s(12), y+s(36))
+            if key=='exposure':
+                self.reset_exposure=pg.Rect(x+field_width-s(90),y+s(27),s(90),s(40))
+                pg.draw.rect(d.screen,(35,75,100),self.reset_exposure,border_radius=s(5))
+                label('Default',self.reset_exposure.x+s(8),y+s(36))
         note = ('Fixed exposure stays unchanged for the entire run.' if self.skip_practice else
                 'Calibration tests center and peripheral performance; the fixed value is unused.')
         if self.mode=='refine': note='Saved exposure and question settings are preserved.'
+        if not self.monitor_id:note='Display not identified: exposure cannot be remembered for this monitor.'
         label(note, left, top+s(463), (160,178,200))
         try:
             preview=plan_summary(self.mode,d.width,d.height,self.text_size,int(self.values['questions']),self.preference,self.pace)
@@ -348,8 +393,11 @@ class StartMenu:
                 settings['wall_difficulty']=self.wall_difficulty
                 settings.pop('questions',None)
             save_preferences(self.preferences_path,settings['name'],self.advanced,self.key_bindings,spacing=settings['spacing'])
+            if self.skip_practice:
+                manual=None if abs(settings['exposure_ms']-self.default_exposure)<.0001 else settings['exposure_ms']
+                save_monitor_exposure(self.preferences_path,self.monitor_id,'manual_ms',manual)
             self.result=settings
-        except ValueError as error:
+        except (ValueError,OSError) as error:
             self.error = str(error)
 
     def open_history(self,extra=None):
@@ -410,12 +458,19 @@ class StartMenu:
                 self.open_history()
             elif self.advanced_button.collidepoint(event.pos):
                 self.open_advanced()
+            elif self.reset_exposure.collidepoint(event.pos):
+                self.values['exposure']=self.exposure_text(self.default_exposure)
+                self.active,self.replace='exposure',True
+                self.error=''
+            elif any(box.collidepoint(event.pos) for box in self.mode_buttons.values()):
+                for mode,box in self.mode_buttons.items():
+                    if box.collidepoint(event.pos):self.select_mode(mode);break
             elif any(box.collidepoint(event.pos) for box in self.controls.values()):
                 for key,box in self.controls.items():
                     if not box.collidepoint(event.pos):continue
                     if key=='pace' and self.mode!='adaptive':continue
                     if key=='preference' and self.mode in ('refine','wall_break'):continue
-                    options=(list(DIFFICULTIES) if key=='wall_difficulty' else self.selectable_modes() if key=='mode' else
+                    options=(list(DIFFICULTIES) if key=='wall_difficulty' else
                              list({'preference':PREFERENCE_LABELS,'pace':PACE_LABELS}[key]))
                     setattr(self,key,options[(options.index(getattr(self,key))+1)%len(options)])
                     self.error=''
@@ -457,6 +512,8 @@ class StartMenu:
                 self.answer_size_suggestion(True)
             elif event.key == pg.K_l and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.open_starting_points()
+            elif event.key in (pg.K_1,pg.K_2,pg.K_3) and getattr(event,'mod',0) & pg.KMOD_CTRL:
+                self.select_mode(NEW_RUN_MODES[event.key-pg.K_1])
             elif event.key == pg.K_a and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.replace = True
             elif event.key == pg.K_BACKSPACE:
@@ -464,9 +521,11 @@ class StartMenu:
                 self.replace = False
             else:
                 text = getattr(event,'unicode','')
-                if text and text.isprintable() and (self.active == 'name' or text.isascii() and text.isdigit()):
+                if text and text.isprintable() and (self.active == 'name' or text.isascii() and
+                        (text.isdigit() or self.active=='exposure' and text=='.' and
+                         (self.replace or '.' not in self.values[self.active]))):
                     base = '' if self.replace else self.values[self.active]
-                    self.values[self.active] = (base+text)[:40 if self.active == 'name' else 6]
+                    self.values[self.active] = (base+text)[:40 if self.active == 'name' else 10 if self.active=='exposure' else 6]
                     self.replace = False
             self.error = '' if self.result else self.error
 

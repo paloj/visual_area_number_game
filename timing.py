@@ -1,15 +1,60 @@
 """Frame planning and software timing diagnostics; never a photon measurement."""
 import ctypes
+from ctypes import wintypes
+import hashlib
 import math
+import os
 from pathlib import Path
 import statistics
+
+
+def monitor_identity(pg):
+    """Return a hashed Windows monitor interface ID, or None when ambiguous."""
+    if os.name != 'nt':
+        return None
+    class MonitorInfo(ctypes.Structure):
+        _fields_=[('size',wintypes.DWORD),('monitor',wintypes.RECT),('work',wintypes.RECT),
+                  ('flags',wintypes.DWORD),('device',wintypes.WCHAR*32)]
+    class DisplayDevice(ctypes.Structure):
+        _fields_=[('size',wintypes.DWORD),('name',wintypes.WCHAR*32),
+                  ('description',wintypes.WCHAR*128),('flags',wintypes.DWORD),
+                  ('device_id',wintypes.WCHAR*128),('device_key',wintypes.WCHAR*128)]
+    try:
+        window=pg.display.get_wm_info().get('window')
+        if not window:return None
+        user32=ctypes.windll.user32
+        user32.MonitorFromWindow.argtypes=[wintypes.HWND,wintypes.DWORD]
+        user32.MonitorFromWindow.restype=wintypes.HANDLE
+        user32.GetMonitorInfoW.argtypes=[wintypes.HANDLE,ctypes.POINTER(MonitorInfo)]
+        user32.GetMonitorInfoW.restype=wintypes.BOOL
+        user32.EnumDisplayDevicesW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,
+                                             ctypes.POINTER(DisplayDevice),wintypes.DWORD]
+        user32.EnumDisplayDevicesW.restype=wintypes.BOOL
+        monitor=user32.MonitorFromWindow(window,0)
+        info=MonitorInfo();info.size=ctypes.sizeof(info)
+        if not monitor or not user32.GetMonitorInfoW(monitor,ctypes.byref(info)):
+            return None
+        identities=[]
+        index=0
+        while True:
+            device=DisplayDevice();device.size=ctypes.sizeof(device)
+            if not user32.EnumDisplayDevicesW(info.device,index,ctypes.byref(device),1):
+                break
+            if device.flags & 1 and device.device_id:
+                identities.append(device.device_id.casefold())
+            index+=1
+        if len(identities)!=1:return None
+        return hashlib.sha256(identities[0].encode('utf-8')).hexdigest()
+    except (AttributeError,OSError,pg.error):
+        return None
 
 
 def display_metadata(pg):
     result = dict(driver=pg.display.get_driver(),pygame_version=pg.version.ver,
                   sdl_version=list(pg.get_sdl_version()),window_size=list(pg.display.get_window_size()),
                   desktop_sizes=[list(s) for s in pg.display.get_desktop_sizes()],
-                  refresh_hz=None,monitor_name=None,renderer=None,renderer_vsync=False)
+                  refresh_hz=None,monitor_name=None,monitor_id=monitor_identity(pg),
+                  renderer=None,renderer_vsync=False)
     # Use the same SDL library as Pygame, not an unrelated system installation.
     library=Path(pg.__file__).parent/'SDL2.dll'
     if not library.exists():return result

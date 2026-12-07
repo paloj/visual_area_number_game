@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from advanced_settings import DEFAULTS, validate, rgb
 from timing import assess_refresh, exposure_plan, exposure_alternatives, trial_quality, calibration_durations
@@ -12,6 +12,32 @@ from calibration import calibrate
 
 
 class TimingTests(unittest.TestCase):
+    def test_windows_monitor_identity_requires_one_active_interface(self):
+        import hashlib
+        import timing
+        pg=SimpleNamespace(display=SimpleNamespace(get_wm_info=lambda:{'window':123}),error=Exception)
+        user32=SimpleNamespace(MonitorFromWindow=Mock(return_value=1),
+                               GetMonitorInfoW=Mock(),EnumDisplayDevicesW=Mock())
+        def monitor_info(handle,info):
+            info._obj.device='display'
+            return True
+        def enumerate_devices(name,index,device,flags):
+            if index>=len(identities):return False
+            device._obj.flags,device._obj.device_id=identities[index]
+            return True
+        user32.GetMonitorInfoW.side_effect=monitor_info
+        user32.EnumDisplayDevicesW.side_effect=enumerate_devices
+        with patch.object(timing.os,'name','nt'),patch.object(timing.ctypes,'windll',
+                                                              SimpleNamespace(user32=user32),create=True):
+            identities=[(1,'DISPLAY\\Example'),(0,'inactive')]
+            self.assertEqual(timing.monitor_identity(pg),hashlib.sha256(b'display\\example').hexdigest())
+            identities=[(1,'first'),(1,'second')]
+            self.assertIsNone(timing.monitor_identity(pg))
+            identities=[(1,'')]
+            self.assertIsNone(timing.monitor_identity(pg))
+            user32.MonitorFromWindow.return_value=0
+            self.assertIsNone(timing.monitor_identity(pg))
+
     def test_sync_requires_cadence_and_renderer_agreement(self):
         self.assertTrue(assess_refresh([10]*60,100,True,True)['sync_verified'])
         for intervals,rate,requested,renderer in [([6.94]*60,100,True,True),

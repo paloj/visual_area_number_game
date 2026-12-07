@@ -201,7 +201,11 @@ def calibrate(display, session, path):
         state['stage']='done';state['fine_tuning_declined']=True
         session['exposure_ms']=state['duration']
         save_session(path,session)
+    from player_settings import remember_calibrated_exposure
+    remembered=remember_calibrated_exposure(display,session,path)
     display.message([f'Calibration confirmed: {session["exposure_ms"]:.2f} ms.',
                      'This duration will stay fixed throughout your test.',
+                     ('Saved as the fixed-exposure default for this monitor.' if remembered else
+                      'Monitor could not be identified; this exposure cannot be saved as a default.'),
                      'Calibration answers are excluded from the heatmap. Press Space to continue.'])
     return True

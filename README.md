@@ -97,11 +97,27 @@ To choose a specific source or budget:
 .\.venv\Scripts\python.exe visual_game.py --fill-gaps saves\SESSION.json --questions 800
 ```
 
-**Double-click `Start Game.cmd` to open the start menu.** Choose the player name,
-toggle **Skip practice**, and enter a fixed exposure in milliseconds. You can also
-set the question budget and distance between neighboring locations. Click **Start
-game** to begin. Click a field to replace its value; Tab switches fields and Enter
-starts. Esc returns from setup to the main menu without creating a session.
+**Double-click `Start Game.cmd` to open the start menu.** Choose **Expand from
+center**, **Wall Break**, or **Whole screen** using the buttons; the descriptions
+below them summarize each mode. Modes unavailable because of interface settings
+or screen size remain visible but disabled. Enter the player name, exposure,
+question budget and spacing, then click **Start run**. Click a field to replace
+its value; Tab switches fields and Enter starts. Esc returns to the main menu
+without creating a session.
+
+Fixed exposure is selected by default. The game checks the display at startup and,
+when refresh synchronization is verified, chooses the whole-frame duration nearest
+180 ms; otherwise it requests 180 ms using the software timer. You can edit the
+value or select calibration instead. A changed fixed value is remembered for that
+monitor when you start a run. **Default** restores the latest successfully calibrated
+exposure for that monitor, or the refresh-aligned approximately 180 ms default if
+there is no calibration. Successful calibration replaces the remembered manual
+value and becomes the fixed-exposure default for subsequent new games.
+
+Exposure preferences are stored separately per identified monitor in
+`saves/player_settings.json`. Monitor identification is currently supported on
+Windows; if it is unavailable or ambiguous, the menu warns you and exposure
+changes and calibrations are not remembered for that display.
 
 **Customize** opens a separate panel with Apply, Cancel, and Defaults:
 
@@ -355,9 +371,7 @@ Click a run (or use Up/Down or the mouse wheel), then choose:
 For an older map with large holes, choose **Fill gaps** rather than Extend, which
 keeps that run's original sampler. The additional count includes central trials.
 
-The menu suggests **350 ms** when no exposure was supplied. This value is used only
-when Skip practice is checked; otherwise practice selects the exposure. Exposure
-stays fixed for the run, so locations can be compared at the same duration.
+Exposure stays fixed for the run, so locations can be compared at the same duration.
 The easiest way to set up on another computer is to double-click **`Install Game.bat`**.
 It finds Python 3.10+, creates `.venv` if needed (or rebuilds it if it was copied from
 another machine), and installs the requirements. Then start the game with
@@ -377,19 +391,18 @@ python -m venv .venv
 Python 3.10+ is required. The revised game uses pygame-ce; it does not require OpenCV
 or NumPy. The `.venv` in this folder is the project environment.
 
-To **skip practice**, add `--skip-practice`. This uses a fixed **150 ms** exposure
-(the duration used in your recent runs). Choose another duration with `--exposure-ms`:
+For direct command-line runs, add `--no-menu --skip-practice` to use a fixed
+**150 ms** exposure. Choose another duration with `--exposure-ms`:
 
 ```powershell
-.\.venv\Scripts\python.exe visual_game.py --name Janne --skip-practice
-.\.venv\Scripts\python.exe visual_game.py --name Janne --skip-practice --exposure-ms 250
+.\.venv\Scripts\python.exe visual_game.py --name Janne --no-menu --skip-practice
+.\.venv\Scripts\python.exe visual_game.py --name Janne --no-menu --skip-practice --exposure-ms 250
 ```
 
 The selected duration is shown before measurement and saved with the session,
 along with a flag recording that practice was skipped. Resume retains those settings;
-skip/exposure flags are for new sessions only. Without `--skip-practice`, peripheral
-calibration is selected initially in the menu. Add **`--no-menu`** to run directly
-with command-line settings. The menu is not shown when resuming a session or
+skip/exposure flags are for new sessions only. Without the menu, omitting
+`--skip-practice` starts peripheral calibration. The menu is not shown when resuming a session or
 regenerating a report.
 
 Default sessions start close to fixation and expand after successful answers. For a

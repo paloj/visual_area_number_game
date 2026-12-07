@@ -31,6 +31,41 @@ def session():
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_calibration_updates_only_the_identified_monitor_default(self):
+        from player_settings import load_exposure_profiles,save_monitor_exposure
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'player_settings.json'
+            save_monitor_exposure(path,'A','manual_ms',240)
+            save_monitor_exposure(path,'B','calibrated_ms',300)
+            s=session()
+            s['display_settings']=dict(sync_verified=True,frame_ms=10,monitor_id='A')
+            self.assertTrue(calibrate(CalibrationDisplay(200),s,Path(directory)/'run.json'))
+            profiles=load_exposure_profiles(path)
+            self.assertEqual(profiles['A'],{'calibrated_ms':s['exposure_ms']})
+            self.assertEqual(profiles['B'],{'calibrated_ms':300})
+            failed=session()
+            failed['display_settings']=s['display_settings']
+            self.assertFalse(calibrate(CalibrationDisplay(2000),failed,Path(directory)/'failed.json'))
+            self.assertEqual(load_exposure_profiles(path),profiles)
+            interrupted=session();interrupted['display_settings']=s['display_settings']
+            with self.assertRaises(QuitGame):
+                calibrate(CalibrationDisplay(200,stop=1),interrupted,Path(directory)/'interrupted.json')
+            self.assertEqual(load_exposure_profiles(path),profiles)
+
+    def test_unidentified_monitor_does_not_save_calibration(self):
+        with TemporaryDirectory() as directory:
+            s=session();s['display_settings']=dict(sync_verified=True,frame_ms=10)
+            display=CalibrationDisplay(200)
+            messages=[]
+            original=display.message
+            def message(lines):
+                messages.extend(lines)
+                original(lines)
+            display.message=message
+            self.assertTrue(calibrate(display,s,Path(directory)/'run.json'))
+            self.assertTrue(any('Monitor could not be identified' in line for line in messages))
+            self.assertFalse((Path(directory)/'player_settings.json').exists())
+
     def test_optional_fine_calibration_reaches_five_ms_resolution(self):
         class FineDisplay(CalibrationDisplay):
             def choose_fine_calibration(self,duration,candidate,timing):
