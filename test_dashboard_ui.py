@@ -89,6 +89,24 @@ for(const [width,height] of [[360,1280],[1280,360],[720,720],[1280,720]])for(con
 }
 """)
 
+    def test_live_heatmap_hover_matches_results_tooltip(self):
+        self.run_js(r"""
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(path.join(process.argv[1],'live_dashboard.html'),'utf8');
+const source=html.slice(html.indexOf('function drawMap('),html.indexOf('let demoTick'));
+const context={setTransform(){},clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},save(){},restore(){},clip(){},rect(){}};
+const canvas={width:0,height:0,getContext:()=>context,addEventListener(){},getBoundingClientRect:()=>({left:10,top:20,width:900,height:900})};
+const scope={view:'full',last:null,window:{devicePixelRatio:1,addEventListener(){}},innerWidth:900,innerHeight:900,$:id=>id==='map'?canvas:{checked:false}};
+vm.createContext(scope);vm.runInContext(source,scope);
+const d={width:900,height:900,spacing:100,columns:9,rows:9,cells:{39:{n:4,correct:3}}};
+scope.drawMap(d);
+// Cell 39 is row 4, column 3: centre (350,450) in a 900-wide layout, plus the 10/20 canvas offset.
+assert.equal(scope.cellAt(canvas,10+350,20+450),39);
+assert.equal(scope.cellTitle(d,39),'Cell 39: 4 trials, 75.0% correct');
+assert.equal(scope.cellTitle(d,40),'Cell 40: 0 trials, —% correct');
+assert.equal(scope.cellAt(canvas,5,5),null);
+""")
+
     def test_live_auto_zoom_fits_tested_cells_and_expands_without_distortion(self):
         self.run_js(r"""
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');

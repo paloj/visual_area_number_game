@@ -82,8 +82,20 @@ c.setTransform(k*dpr,0,0,k*dpr,(ox-left*k)*dpr,(oy-top*k)*dpr);
 c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();
 for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r*d.columns+col],x=d.spacing?d.width/2+(col-Math.floor(d.columns/2))*cw:(col+.5)*cw,y=d.spacing?d.height/2+(r-Math.floor(d.rows/2))*ch:(r+.5)*ch;c.fillStyle=cell?`hsl(${120*cell.correct/cell.n} 60% 40%)`:'#293545';c.fillRect(x-cw/2,y-ch/2,Math.max(1,cw-2),Math.max(1,ch-2))}
 c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();c.restore();
+canvas.mapView={d,left,top,right,bottom,k,ox,oy,cssW,cssH,cw,ch};
 }
 window.addEventListener('resize',()=>{if(last&&view==='heatmap')drawMap(last)});
+function cellAt(canvas,clientX,clientY){
+const m=canvas.mapView;if(!m)return null;
+const rect=canvas.getBoundingClientRect(),s=Math.min(rect.width/m.cssW,rect.height/m.cssH);if(!(s>0))return null;
+const lx=(clientX-rect.left-(rect.width-m.cssW*s)/2)/s,ly=(clientY-rect.top-(rect.height-m.cssH*s)/2)/s;
+const x=(lx-m.ox)/m.k+m.left,y=(ly-m.oy)/m.k+m.top,d=m.d;
+if(x<m.left||x>=m.right||y<m.top||y>=m.bottom)return null;
+const col=d.spacing?Math.round((x-d.width/2)/m.cw)+Math.floor(d.columns/2):Math.floor(x/m.cw),row=d.spacing?Math.round((y-d.height/2)/m.ch)+Math.floor(d.rows/2):Math.floor(y/m.ch);
+return col>=0&&col<d.columns&&row>=0&&row<d.rows?row*d.columns+col:null}
+function cellTitle(d,id){const cell=d.cells[id],n=cell?cell.n:0;return `Cell ${id}: ${n} trials, ${n?(100*cell.correct/n).toFixed(1):'—'}% correct`}
+$('map').addEventListener('mousemove',e=>{const canvas=$('map'),id=last?cellAt(canvas,e.clientX,e.clientY):null;canvas.title=id==null?'':cellTitle(last,id)});
+$('map').addEventListener('mouseleave',()=>{$('map').title=''});
 let demoTick=0;
 function demoSnapshot(){demoTick++;const columns=9,rows=7,cx=4,cy=3,reach=1.2+((demoTick/3)%24)/24*4.2,cells={};let peripheralN=0,peripheralC=0;
 for(let r=0;r<rows;r++)for(let c=0;c<columns;c++){const dist=Math.hypot((c-cx)*.8,r-cy);if((c===cx&&r===cy)||dist>reach)continue;const n=3+Math.round((reach-dist)*2),rate=Math.max(.05,1-dist*.2),correct=Math.min(n,Math.round(n*rate));cells[r*columns+c]={n,correct,mean_ms:420};peripheralN+=n;peripheralC+=correct}
