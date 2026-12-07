@@ -5,7 +5,7 @@ DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
               fixation_size_px=5,
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
-              auto_pause_every=48,operations="+",delay_mode="fixed",delay_ms=500,
+              auto_pause_every=48,operations="+",delay_mode="auto",delay_ms=500,
               timing_check="relaxed")
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
@@ -56,7 +56,7 @@ def validate(values):
 
 def question_delay_ms(settings, exposure_ms):
     """Auto follows planned exposure; legacy sessions retain the 500 ms pause."""
-    return 2*exposure_ms if settings.get('delay_mode','fixed')=='auto' else settings.get('delay_ms',500)
+    return 2*exposure_ms if settings.get('delay_mode','auto')=='auto' else settings.get('delay_ms',500)
 
 
 KEY_ACTIONS=[(f'answer_{n}',f'Answer {n}') for n in range(1,10)]+[('pause','Pause'),('heatmap','Heatmap')]

@@ -149,7 +149,7 @@ class DisplayTests(unittest.TestCase):
             self.assertEqual(self.display.advanced['delay_mode'],'auto')
             saved=json.loads(path.read_text())
             self.assertEqual(saved['timing_changes'][0]['after_measured_answers'],1)
-            self.assertEqual(saved['timing_changes'][0]['before'],dict(delay_mode='fixed',delay_ms=500))
+            self.assertEqual(saved['timing_changes'][0]['before'],dict(delay_mode='auto',delay_ms=500))
             self.assertIsNone(saved['fixation_ms'])
             self.assertNotEqual(compatibility(saved),compatibility({**saved,'timing_changes':[]}))
             before=copy.deepcopy(session)
@@ -169,23 +169,23 @@ class DisplayTests(unittest.TestCase):
         from advanced_settings import validate,DEFAULTS,AdvancedMenu,question_delay_ms
         from player_settings import save_preferences,load_preferences
         from results_analysis import compatibility
-        self.assertEqual(question_delay_ms({},170),500)
+        self.assertEqual(question_delay_ms({},170),340)
         for exposure in (150,170,250):
             self.assertEqual(question_delay_ms(dict(delay_mode='auto'),exposure),2*exposure)
         for bad in (-1,5001,'invalid'):
             with self.assertRaises(ValueError):validate(dict(delay_ms=bad))
         with self.assertRaises(ValueError):validate(dict(delay_mode='random'))
-        self.assertEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='fixed',delay_ms=500))))
-        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='auto'))))
-        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_ms=300))))
+        self.assertEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='auto',delay_ms=500))))
+        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='fixed'))))
+        self.assertNotEqual(compatibility({}),compatibility(dict(advanced=dict(delay_mode='fixed',delay_ms=300))))
         menu=AdvancedMenu(self.display,DEFAULTS);menu.select_tab('Pacing');menu.draw()
         pg=self.display.pg
         menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['delay_mode'].center))
-        menu.apply();self.assertEqual(menu.result['delay_mode'],'auto')
+        menu.apply();self.assertEqual(menu.result['delay_mode'],'fixed')
         with TemporaryDirectory() as directory:
             path=Path(directory)/'settings.json'
             save_preferences(path,'Test',menu.result)
-            self.assertEqual(load_preferences(path)['delay_mode'],'auto')
+            self.assertEqual(load_preferences(path)['delay_mode'],'fixed')
         for mode,exposure,delay in [('fixed',80,40),('auto',80,160)]:
             self.display.configure(dict(DEFAULTS,delay_mode=mode,delay_ms=40))
             flips=[];flip=pg.display.flip
