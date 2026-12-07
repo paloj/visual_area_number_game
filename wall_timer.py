@@ -11,8 +11,11 @@ def format_duration(seconds):
 def play_stats_text(session,timer=None):
     if 'wall_active_play_seconds' not in session:return 'Play time not recorded for this older run'
     seconds=timer.elapsed() if timer is not None else session['wall_active_play_seconds']
-    label='Play time' if session.get('wall_play_time_complete',True) else 'Play time since update'
-    pause_label='Pauses' if session.get('wall_play_time_complete',True) else 'Pauses since update'
+    if session.get('starting_point'):
+        label,pause_label='Play time from starting point','Pauses from starting point'
+    else:
+        label='Play time' if session.get('wall_play_time_complete',True) else 'Play time since update'
+        pause_label='Pauses' if session.get('wall_play_time_complete',True) else 'Pauses since update'
     return f'{label}: {format_duration(seconds)}   |   {pause_label}: {session.get("wall_pause_count",0)}'
 
 

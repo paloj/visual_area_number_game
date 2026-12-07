@@ -11,7 +11,7 @@ import time
 
 from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
                        trial_budget, choose_exposure, load_session,
-                       make_schedule, measured_trials, question, save_session,
+                       make_schedule, measured_trials, progress_text, question, save_session,
                        write_heatmap, export_heatmaps, question_text, session_question, QuitGame, PauseGame, ReturnToMenu)
 from sampling_modes import whole_screen_plan, whole_screen_schedule
 from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label, question_delay_ms
@@ -442,12 +442,20 @@ def run(args):
         action=_run_once(args)
         if action=='selected_run':continue
         if action!='main_menu':return
-        args.resume=None;args.extend=0;args.fill_gaps=None;args.fill_gaps_latest=False
+        args.resume=None;args.extend=0;args.fill_gaps=None;args.fill_gaps_latest=False;args.starting_point=None
         args.report=None;args.no_menu=False
 
 
 def _run_once(args):
     refinement=getattr(args,'fill_gaps',None)
+    point_path=getattr(args,'starting_point',None)
+    if point_path:
+        from starting_points import load_starting_point, new_session_from_starting_point
+        session=new_session_from_starting_point(load_starting_point(point_path),
+                                                getattr(args,'include_history',True))
+        args.starting_point=None
+    else:
+        session=None
     if getattr(args,'fill_gaps_latest',False):
         candidates=[]
         for candidate in Path(args.output).glob('*.json'):
@@ -460,7 +468,8 @@ def _run_once(args):
         if not candidates:
             raise ValueError('No adaptive session with measured answers was found')
         refinement=max(candidates,key=lambda p:p.stat().st_mtime)
-    session = load_session(refinement or args.resume) if refinement or args.resume else None
+    if refinement or args.resume:
+        session = load_session(refinement or args.resume)
     if session:
         from calibration import recover_timing_interruption
         recover_timing_interruption(session)
@@ -486,6 +495,9 @@ def _run_once(args):
     live_line=''
     return_to_menu=False
     path = Path(args.resume) if args.resume else None
+    if point_path:
+        stem=re.sub(r'[^A-Za-z0-9_-]','_',session.get('player','player'))[:60] or 'player'
+        path=Path(args.output)/(stem+'_from_point_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.json')
     if args.resume and getattr(args,'extend',0):
         if session.get('sampling')=='wall_break':
             raise ValueError('Wall Break has no question limit. Use Continue instead of Extend.')
@@ -528,6 +540,8 @@ def _run_once(args):
                 raise ValueError("Resume requires the original display resolution")
             if session["status"] == "practice_incomplete":
                 raise ValueError("This session did not pass practice. Start a new session.")
+            if point_path:
+                save_session(path,session)
         else:
             if not getattr(args, "no_menu", False):
                 from start_menu import StartMenu
@@ -537,7 +551,7 @@ def _run_once(args):
                     return
                 for key, value in settings.items():
                     setattr(args, key, value)
-                if settings.get('resume') or settings.get('fill_gaps'):
+                if settings.get('resume') or settings.get('fill_gaps') or settings.get('starting_point'):
                     args.skip_practice=False;args.exposure_ms=None;args.no_menu=True
                     display.close();display=None
                     return 'selected_run'
@@ -674,7 +688,10 @@ def _run_once(args):
             budget_line='No question limit. Clear the board to finish; center misses restore the latest break.'
         else:
             breaks=f'; break every {auto_pause_every}' if auto_pause_every else ''
-            budget_line=f'Up to {trial_budget(session)} questions, alternating center and peripheral{breaks}.'
+            point_budget=session.get('starting_point',{}).get('base_question_budget')
+            budget_line=(f'Up to {point_budget} additional questions, alternating center and peripheral{breaks}.'
+                         if point_budget is not None else
+                         f'Up to {trial_budget(session)} questions, alternating center and peripheral{breaks}.')
         show_intro(display,[
             'Visual area number game',
             timing_note,
@@ -704,16 +721,17 @@ def _run_once(args):
         display.intro_active=False
         if wall_timer:wall_timer.start()
         start = len(measured_trials(session))
+        break_origin=session.get('starting_point',{}).get('question',0)
         no_success = False
         for index in (count(start) if wall else range(start, trial_budget(session))):
-            if auto_pause_every and index > start and index % auto_pause_every == 0:
+            if auto_pause_every and index > start and (index-break_origin) % auto_pause_every == 0:
                 if wall_timer:
                     wall_timer.pause('scheduled_break')
                     save_session(path,session)
                 write_heatmap(path, session)
                 recent_center = [r for r in measured_trials(session)[-auto_pause_every:] if r["kind"] == "center"]
                 acc = sum(r["correct"] for r in recent_center) / len(recent_center)
-                display.message([f'Break: {index} questions recorded.' if wall else f'Break: {index}/{trial_budget(session)} questions recorded.',
+                display.message([f'Break: {progress_text(session)}.',
                                  f'Recent center accuracy: {acc:.0%}.',
                                  "Consider a longer break if keeping focus is difficult." if acc < .8 else "Rest your eyes before continuing.",
                                  "Progress and a partial heatmap are saved.",

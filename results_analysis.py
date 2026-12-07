@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from datetime import datetime, timezone
 from advanced_settings import DEFAULTS
-from game_core import measured_trials, question_answer, question_text
+from game_core import question_answer, question_text
 from previous_runs import saved_runs
 from live_dashboard import write_current_view, current_token, CURRENT_PORT
 from player_settings import load_app_settings
@@ -43,10 +43,14 @@ def build_data(directory,base=None,include_svg=True):
         try:svg_content=svg.read_text(encoding='utf-8') if include_svg and svg.exists() else None
         except (OSError,UnicodeError):svg_content=None
         rows=[]
-        for r in measured_trials(s):
+        origins=s.get('starting_point',{}).get('history_origins',[])
+        for index,r in enumerate(s['trials']):
+            if index < s.get('statistics_start_index',0) or r.get('phase')!='measurement':
+                continue
             try:
                 # Identical inherited rows in refinement copies count once when combined.
-                identity=json.dumps([s.get('seed'),s.get('created_at'),r],sort_keys=True)
+                origin=next((segment['created_at'] for segment in origins if index<segment['end']),s.get('created_at'))
+                identity=json.dumps([s.get('seed'),origin,r],sort_keys=True)
                 rows.append(dict(id=hashlib.sha256(identity.encode()).hexdigest(),kind=r['kind'],
                     cell=r['cell'],x=r['x'],y=r['y'],correct=bool(r['correct']),
                     rt=r.get('response_ms'),exposure=r.get('actual_exposure_ms'),

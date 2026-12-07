@@ -199,7 +199,9 @@ def trial_budget(session):
 
 
 def progress_text(session):
-    n=len(measured_trials(session));budget=trial_budget(session)
+    n=len(reported_measured_trials(session));budget=trial_budget(session)
+    if budget is not None:
+        budget-=len(measured_trials(session))-n
     return f'{n} questions recorded' if budget is None else f'{n} / {budget} measured answers'
 
 
@@ -590,7 +592,7 @@ def save_session(path, session):
     with csv_temp.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(session["trials"])
+        writer.writerows(reported_trials(session))
     replace_file(csv_temp, csv_path)
 
 
@@ -607,10 +609,18 @@ def measured_trials(session):
     return [r for r in session["trials"] if r["phase"] == "measurement"]
 
 
-def cell_stats(session):
+def reported_trials(session):
+    return session['trials'][session.get('statistics_start_index', 0):]
+
+
+def reported_measured_trials(session):
+    return [r for r in reported_trials(session) if r['phase'] == 'measurement']
+
+
+def cell_stats(session, reporting=False):
     columns, row_count = layout(session)
     grouped = {}
-    for record in measured_trials(session):
+    for record in (reported_measured_trials(session) if reporting else measured_trials(session)):
         grouped.setdefault(record["cell"], []).append(record)
     cells = {}
     for cell in range(columns * row_count):
@@ -638,7 +648,7 @@ def write_heatmap(path, session):
     offset_y = session["grid_top"] * scale if adaptive else 0
     bottom = 125 + map_height
     canvas_height = bottom + (650 if adaptive else 110)
-    stats = cell_stats(session)
+    stats = cell_stats(session, reporting=True)
     n = len(measured_trials(session))
     complete = n == trial_budget(session) or session.get("status") == "complete"
     status = "Complete" if complete else "Partial"
@@ -659,8 +669,8 @@ def write_heatmap(path, session):
              '<g font-family="Arial,sans-serif" fill="#edf2fa">',
              f'<text x="28" y="36" font-size="24">{title} — {status} results</text>',
              f'<text x="28" y="65" font-size="15">{progress_text(session)} · requested exposure {exposure or "not selected"} ms</text>']
-    flagged=sum(r.get('timing_reliable') is False for r in measured_trials(session))
-    unknown=sum('timing_reliable' not in r for r in measured_trials(session))
+    flagged=sum(r.get('timing_reliable') is False for r in reported_measured_trials(session))
+    unknown=sum('timing_reliable' not in r for r in reported_measured_trials(session))
     timing=session.get('display_settings',{})
     planned=session.get('exposure_plan',{}).get('planned_exposure_ms')
     planned_label=f'{planned:.2f} ms' if planned is not None else 'not recorded'
@@ -732,7 +742,8 @@ def write_heatmap(path, session):
         parts.append(f'<text x="530" y="{bottom+160}" font-size="15">Locations are {session["spacing"]} pixels apart. Gray means untested, not failed.</text>')
         if wall:
             from wall_break import board_state
-            cleared,_,attempts=board_state(session)
+            cleared,_,_=board_state(session)
+            attempts=sum(r['kind']=='peripheral' for r in reported_measured_trials(session))
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Wall Break: {len(cleared)-1}/{columns*rows-1} squares cleared in {attempts} peripheral attempts.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Visible-board game results; not directly comparable to hidden-grid tests. No probes beyond uncleared walls.</text>')
             from wall_timer import play_stats_text

@@ -43,7 +43,8 @@ def write_current_view(directory,output_directory=None,results_name='results_ana
 
 
 def snapshot(session):
-    trials=[r for r in session['trials'] if r.get('phase')=='measurement']
+    from game_core import reported_measured_trials
+    trials=reported_measured_trials(session)
     # Timing-flagged trials stay visible live (many displays can't verify sync, which flags every trial);
     # they are still counted in `flagged`.
     valid=trials

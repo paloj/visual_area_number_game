@@ -256,6 +256,24 @@ Saved-run actions are separate from new-run setup. Choose **Continue a saved run
 from the main menu, then use **Continue**, **Extend**, or **Fill gaps**. Saved
 exposure and question rules are retained.
 
+To make a reusable starting point, choose **Continue a saved run**, select a game,
+and choose **Save point**. Enter a name and a measured question number, or leave
+`current` to use the latest saved progress. Question numbers count measurement
+questions, excluding calibration. Starting points are stored separately in
+`saves/starting_points/`; the original run is not changed. A cleared Wall Break
+board cannot be used as a starting point; choose an earlier question instead.
+
+To play from one, choose **Start a new run > Load starting point**. By default
+previous answers are included in the new run's statistics; switch to **New answers
+only** to exclude them from reports and CSV exports. Earlier trials are still stored
+internally to reconstruct board progress and sampling. Settings and exposure are
+retained, the original screen and timing requirements for resuming still apply, and
+the play timer and pause count start fresh. A Wall Break time from a partially
+completed starting point is not considered a full-board clear-time record. Finite modes receive a full new question
+budget after the starting point. Global interface and key-binding preferences remain
+the current preferences. A snapshot of an actively played game uses its latest
+saved state; save or pause that game first to include its most recent question.
+
 The preference button cycles **Wider coverage / Balanced / More repeats**.
 For Whole screen these aim for roughly 3 / 5 / 10 peripheral answers per location,
 subject to grid shape and available space. For expansion they change the allocation

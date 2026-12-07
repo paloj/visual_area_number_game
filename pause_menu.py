@@ -5,7 +5,7 @@ from pathlib import Path
 from results_analysis import write_dashboard
 from live_dashboard import start_live_dashboard
 
-from game_core import save_session, measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
+from game_core import save_session, measured_trials, reported_measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
 from advanced_settings import key_label, AdvancedMenu, DEFAULTS, validate
 from interface_settings import validate_app_settings,interface_features,live_features_active
 
@@ -52,7 +52,8 @@ class PauseMenu:
         if wall:
             from wall_break import board_state
             from game_core import layout
-            cleared,_,attempts=board_state(self.session)
+            cleared,_,_=board_state(self.session)
+            attempts=sum(r['kind']=='peripheral' for r in reported_measured_trials(self.session))
             columns,rows=layout(self.session);total=columns*rows-1;score=len(cleared)-1
             label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} peripheral attempts',top+s(40))
         else:

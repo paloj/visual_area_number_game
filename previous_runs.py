@@ -27,17 +27,32 @@ class PreviousRuns:
         self.extra='800'
         self.editing=False
         self.replace=True
+        self.point_question='current'
+        self.point_name='Starting point'
+        self.edit_field='extra'
         self.error=''
         self.result=None
         self.back=False
         self.closed=False
         self.boxes={}
+        self.point_boxes={}
 
     def activate(self,action):
         if not self.runs:
             self.error='No saved runs found.'
             return
         path,s=self.runs[self.selected]
+        if action=='save':
+            from starting_points import save_starting_point
+            try:
+                text=self.point_question.strip().lower()
+                if text!='current' and (not text.isascii() or not text.isdigit()):
+                    raise ValueError('Enter a measured question number or current.')
+                save_starting_point(path.parent,path,None if text=='current' else int(text),self.point_name)
+                self.error='Starting point saved. Load it from New run setup.'
+            except (ValueError,OSError) as error:
+                self.error=str(error)
+            return
         if action=='continue':
             available,reason=self.availability(s,action)
             if not available:
@@ -85,6 +100,9 @@ class PreviousRuns:
                 'practice':'Calibration in progress'}.get(status,status or 'Unknown')
 
     def availability(self,session,action):
+        if action=='save':
+            available=bool(session.get('exposure_ms')) and bool(measured_trials(session))
+            return available,'' if available else 'This game has no completed measured questions.'
         if session.get('sampling')=='wall_break':
             from wall_break import board_complete
             from calibration import timing_interrupted
@@ -125,12 +143,12 @@ class PreviousRuns:
     def can_start(self):
         if not self.run_chosen or self.selected_action is None:return False
         if not self.availability(self.runs[self.selected][1],self.selected_action)[0]:return False
-        return self.selected_action=='continue' or (self.extra.isascii() and self.extra.isdigit()
+        return self.selected_action in ('continue','save') or (self.extra.isascii() and self.extra.isdigit()
                                                     and int(self.extra)>=2 and int(self.extra)%2==0)
 
     def start_selected(self):
         if not self.run_chosen:self.error='Select a saved game first.'
-        elif self.selected_action is None:self.error='Choose Continue, Extend, or Fill gaps first.'
+        elif self.selected_action is None:self.error='Choose an action first.'
         else:self.activate(self.selected_action)
 
     def draw(self):
@@ -167,9 +185,10 @@ class PreviousRuns:
         self.actions={}
         descriptions=dict(continue_='Continue this game in its original file.',
                           extend='Create a copy with additional questions; keep the original run.',
-                          fill='Create an adaptive gap-filling copy; keep the original run.')
-        for i,(key,title) in enumerate((('continue','Continue'),('extend','Extend'),('fill','Fill gaps'))):
-            box=pg.Rect(left+i*s(280),top+s(425),s(260),s(44));self.actions[key]=box
+                          fill='Create an adaptive gap-filling copy; keep the original run.',
+                          save='Save a named starting point without changing the original game.')
+        for i,(key,title) in enumerate((('continue','Continue'),('extend','Extend'),('fill','Fill gaps'),('save','Save point'))):
+            box=pg.Rect(left+i*s(208),top+s(425),s(196),s(44));self.actions[key]=box
             available=self.run_chosen and self.availability(self.runs[self.selected][1],key)[0]
             color=(38,121,111) if key==self.selected_action else (36,59,83) if available else (33,39,48)
             pg.draw.rect(d.screen,color,box,border_radius=s(5))
@@ -180,19 +199,30 @@ class PreviousRuns:
         label(description,left,top+s(482),(160,178,200))
         needs_amount=self.selected_action in ('extend','fill')
         self.amount=pg.Rect(left,top+s(540),s(820),s(40) if needs_amount else 0)
+        self.point_boxes={}
         if needs_amount:
             label('Additional measured questions (includes center questions)',left,top+s(510))
             pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=s(5))
             label(self.extra,left+s(12),self.amount.y+s(10),width=self.amount.width-s(24))
+        if self.selected_action=='save':
+            for i,(key,title,value) in enumerate((('question','Measured question number, or current',self.point_question),
+                                                   ('name','Starting point name',self.point_name))):
+                x=left+i*s(415)
+                label(title,x,top+s(510),width=s(395))
+                box=pg.Rect(x,top+s(540),s(395),s(40));self.point_boxes[key]=box
+                pg.draw.rect(d.screen,(35,75,100) if self.editing and self.edit_field==key else (29,42,60),box,border_radius=s(5))
+                label(value,x+s(12),box.y+s(10),width=box.width-s(24))
         self.back_box=pg.Rect(left,top+s(600),s(160),s(40))
         self.start_box=pg.Rect(left+s(600),top+s(600),s(220),s(40))
         pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=s(5))
         label('Back',self.back_box.x+s(18),self.back_box.y+s(10),width=self.back_box.width-s(36))
         ready=self.can_start()
         pg.draw.rect(d.screen,(38,121,111) if ready else (33,39,48),self.start_box,border_radius=s(5))
-        label('Start  [Enter]',self.start_box.x+s(18),self.start_box.y+s(10),
+        label('Save  [Enter]' if self.selected_action=='save' else 'Start  [Enter]',self.start_box.x+s(18),self.start_box.y+s(10),
               (225,232,243) if ready else (118,127,139),width=self.start_box.width-s(36))
-        message=self.error or f'Up/down: games. Tab: actions. Enter: Start. {len(self.runs)} saved runs.'
+        message=self.error or (f'Tab: edit question and name. Enter: save. {len(self.runs)} saved runs.'
+                               if self.selected_action=='save' else
+                               f'Up/down: games. Tab: actions. Enter: Start. {len(self.runs)} saved runs.')
         label(message,left,top+s(650),(255,160,140) if self.error else (160,178,200))
         pg.display.flip()
 
@@ -202,8 +232,10 @@ class PreviousRuns:
         elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
             if self.back_box.collidepoint(event.pos):self.back=True
             elif self.start_box.collidepoint(event.pos):self.start_selected()
-            elif self.amount.height and self.amount.collidepoint(event.pos):self.editing,self.replace=True,True
+            elif self.amount.height and self.amount.collidepoint(event.pos):self.editing,self.replace,self.edit_field=True,True,'extra'
             else:
+                for field,box in self.point_boxes.items():
+                    if box.collidepoint(event.pos):self.editing,self.replace,self.edit_field=True,True,field;return
                 for index,box in self.boxes.items():
                     if box.collidepoint(event.pos):self.select_run(index);return
                 for action,box in self.actions.items():
@@ -216,15 +248,24 @@ class PreviousRuns:
                 self.select_run(self.selected+(-1 if event.key==pg.K_UP else 1) if self.run_chosen else 0)
             elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):self.start_selected()
             elif event.key==pg.K_TAB and self.run_chosen:
-                choices=[a for a in ('continue','extend','fill') if self.availability(self.runs[self.selected][1],a)[0]]
-                if choices:self.choose_action(choices[(choices.index(self.selected_action)+1)%len(choices)] if self.selected_action in choices else choices[0])
+                if self.selected_action=='save' and (not self.editing or self.edit_field=='question'):
+                    self.edit_field='name' if self.editing else 'question'
+                    self.editing,self.replace=True,True
+                else:
+                    choices=[a for a in ('continue','extend','fill','save') if self.availability(self.runs[self.selected][1],a)[0]]
+                    if choices:self.choose_action(choices[(choices.index(self.selected_action)+1)%len(choices)] if self.selected_action in choices else choices[0])
             elif self.editing:
+                attr={'extra':'extra','question':'point_question','name':'point_name'}[self.edit_field]
+                value=getattr(self,attr)
                 if event.key==pg.K_BACKSPACE:
-                    self.extra='' if self.replace else self.extra[:-1];self.replace=False
+                    setattr(self,attr,'' if self.replace else value[:-1]);self.replace=False
                 else:
                     text=getattr(event,'unicode','')
-                    if text.isascii() and text.isdigit():self.extra=(('' if self.replace else self.extra)+text)[:6];self.replace=False
-            elif event.key in (pg.K_1,pg.K_2,pg.K_3):self.choose_action(('continue','extend','fill')[event.key-pg.K_1])
+                    allowed=(text.isprintable() if self.edit_field=='name' else
+                             text.isascii() and (text.isdigit() or self.edit_field=='question' and text.isalpha()))
+                    if text and allowed:
+                        setattr(self,attr,(('' if self.replace else value)+text)[:80 if self.edit_field=='name' else 12]);self.replace=False
+            elif event.key in (pg.K_1,pg.K_2,pg.K_3,pg.K_4):self.choose_action(('continue','extend','fill','save')[event.key-pg.K_1])
 
     def show(self):
         while not self.back and self.result is None:

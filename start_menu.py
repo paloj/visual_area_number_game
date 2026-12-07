@@ -117,7 +117,7 @@ class StartMenu:
         self.landing_buttons={}
         items=[
             ('new','Start a new run','Choose a mode, exposure, and question budget.'),
-            ('previous','Continue a saved run','Resume, extend, or fill gaps in a previous session.'),
+            ('previous','Continue a saved run','Resume, extend, or save a starting point.'),
             ('advanced','Customize','Change timing, appearance, and physical-display notes.'),
             ('results','Results & analysis' if interface_features(self.app_settings)['analysis'] else 'Results',
              'Review saved results and heatmaps.'),
@@ -265,14 +265,20 @@ class StartMenu:
             label(f'Suggested for {d.width}x{d.height}:',left,top+s(581),(160,210,200))
         else:
             label('Z means zero. No Z+Z questions; answer with 1-9.',left,top+s(581),(160,178,200))
-        self.start = pg.Rect(left, top+s(615), width-s(150), s(48))
+        action_width=(width-s(160))//2
+        self.start = pg.Rect(left, top+s(615), action_width, s(48))
+        self.load_point = pg.Rect(left+action_width+s(10),top+s(615),action_width,s(48))
         self.quit = pg.Rect(left+width-s(130), top+s(615), s(130), s(48))
         pg.draw.rect(d.screen,(38,121,111),self.start,border_radius=s(7))
+        pg.draw.rect(d.screen,(35,75,100),self.load_point,border_radius=s(7))
         pg.draw.rect(d.screen,(66,55,65),self.quit,border_radius=s(7))
         label('Start run',self.start.x+s(18),self.start.y+s(14))
+        load_label='Load starting point'
+        if d.ui_font.size(load_label)[0]>self.load_point.width-s(24):load_label='Load point'
+        label(load_label,self.load_point.x+s(12),self.load_point.y+s(14))
         label('Back',self.quit.x+s(18),self.quit.y+s(14))
         self.history = pg.Rect(left,top+s(615),width,0)
-        label('Click to edit. Tab switches fields. Enter starts. Esc returns to the main menu.',
+        label('Tab: fields. Enter: start. Ctrl+L: load point. Esc: main menu.',
               left,top+s(676),(160,178,200))
         pg.display.flip()
 
@@ -353,6 +359,12 @@ class StartMenu:
         self.result=history.show()
         self.cancelled=history.closed
 
+    def open_starting_points(self):
+        from starting_points import StartingPointMenu
+        menu=StartingPointMenu(self.display,getattr(self.args,'output',Path(__file__).parent/'saves'))
+        self.result=menu.show()
+        self.cancelled=menu.closed
+
     def open_advanced(self):
         from advanced_settings import AdvancedMenu
         menu=AdvancedMenu(self.display,self.advanced,self.key_bindings,self.app_settings)
@@ -412,6 +424,8 @@ class StartMenu:
                 self.error = ''
             elif self.start.collidepoint(event.pos):
                 self.submit()
+            elif self.load_point.collidepoint(event.pos):
+                self.open_starting_points()
             elif self.quit.collidepoint(event.pos):
                 self.screen='landing'
             else:
@@ -441,6 +455,8 @@ class StartMenu:
                 self.skip_practice = not self.skip_practice
             elif event.key == pg.K_u and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.answer_size_suggestion(True)
+            elif event.key == pg.K_l and getattr(event,'mod',0) & pg.KMOD_CTRL:
+                self.open_starting_points()
             elif event.key == pg.K_a and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.replace = True
             elif event.key == pg.K_BACKSPACE:

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 os.environ['SDL_VIDEODRIVER']='dummy'
 os.environ['SDL_AUDIODRIVER']='dummy'
@@ -25,7 +26,7 @@ def rectangles(menu):
         value=getattr(menu,name,None)
         if isinstance(value,dict):found+=list(value.values())
         elif isinstance(value,list):found+=value
-    return found+[getattr(menu,name) for name in ('toggle','advanced_button','start','quit','back_box')
+    return found+[getattr(menu,name) for name in ('toggle','advanced_button','start','load_point','quit','back_box')
                   if getattr(menu,name,None) is not None]
 
 
@@ -53,8 +54,19 @@ class ScreenSizeTests(unittest.TestCase):
                 menu=StartMenu(display,args_for(directory));menu.draw_landing()
                 self.assertEqual(menu.landing_buttons['new'],pg.Rect(*expected))
             menu.screen='setup';menu.draw()
-            self.assertEqual(menu.start,pg.Rect(870,990,670,48))
+            self.assertEqual(menu.start,pg.Rect(870,990,330,48))
+            self.assertEqual(menu.load_point,pg.Rect(1210,990,330,48))
             self.assertIsNone(menu.size_suggestion())
+
+    def test_load_starting_point_button_and_shortcut(self):
+        with TemporaryDirectory() as directory:
+            display=self.display(1920,1080);pg=display.pg
+            menu=StartMenu(display,args_for(directory))
+            menu.screen='setup';menu.draw()
+            with patch.object(menu,'open_starting_points') as load:
+                menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.load_point.center))
+                menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_l,mod=pg.KMOD_CTRL))
+                self.assertEqual(load.call_count,2)
 
     def test_4k_menus_and_text_are_one_and_a_half_times_as_large(self):
         with TemporaryDirectory() as directory:

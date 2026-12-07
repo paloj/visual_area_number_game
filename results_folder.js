@@ -103,8 +103,9 @@ function browserRun(s,file){
     if(s.spacing!=null&&(!Number.isFinite(s.spacing)||s.spacing<=0))throw Error('Invalid spacing in '+file);
 
     const records=s.trials.filter(r=>r.phase==='measurement'),trials=[];
+    const reported=s.trials.map((r,index)=>({r,index})).filter(({r,index})=>index>=(s.statistics_start_index??0)&&r.phase==='measurement');
 
-    for(const r of records){
+    for(const {r,index} of reported){
 
         const op=r.operation??'+';
 
@@ -116,7 +117,8 @@ function browserRun(s,file){
 
         const operand=n=>n===0?(r.zero_symbol??'0'):String(n);
 
-        trials.push({id:canonical([s.seed??null,s.created_at??null,r]),kind:r.kind,cell:r.cell,x:r.x,y:r.y,correct:!!r.correct,
+        const origin=(s.starting_point?.history_origins??[]).find(segment=>index<segment.end)?.created_at??s.created_at??null;
+        trials.push({id:canonical([s.seed??null,origin,r]),kind:r.kind,cell:r.cell,x:r.x,y:r.y,correct:!!r.correct,
 
             rt:r.response_ms??null,exposure:r.actual_exposure_ms??null,reliable:r.timing_reliable??null,operation:op,
 
