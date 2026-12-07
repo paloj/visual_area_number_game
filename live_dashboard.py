@@ -53,7 +53,12 @@ def snapshot(session):
         return dict(n=len(rows),correct=sum(bool(r.get('correct')) for r in rows),mean_ms=mean(times) if times else None)
     cells={}
     for r in valid:
-        if r['kind']=='peripheral':cells.setdefault(r['cell'],[]).append(r)
+        if r['kind']=='peripheral':
+            if session.get('sampling')=='wall_break' and session.get('wall_grid_changes'):
+                from wall_break import report_cell
+                cell=report_cell(session,r)
+            else:cell=r['cell']
+            if cell is not None:cells.setdefault(cell,[]).append(r)
     result=dict(status=session.get('status','unknown'),player=session.get('player','Player'),
         mode=session.get('sampling','legacy'),exposure=session.get('exposure_ms'),
         width=session['width'],height=session['height'],columns=session.get('columns',session.get('grid',9)),

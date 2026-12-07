@@ -5,7 +5,7 @@ from pathlib import Path
 from results_analysis import write_dashboard
 from live_dashboard import start_live_dashboard
 
-from game_core import save_session, measured_trials, reported_measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text
+from game_core import save_session, load_session, measured_trials, reported_measured_trials, trial_budget, export_heatmaps, QuitGame, ReturnToMenu, progress_text, stimulus_sizes
 from advanced_settings import key_label, AdvancedMenu, DEFAULTS, validate
 from interface_settings import validate_app_settings,interface_features,live_features_active
 
@@ -100,11 +100,16 @@ class PauseMenu:
             self.action = action
 
     def open_debug(self):
-        """Change this run's pacing only; keep historical trials and global defaults."""
+        """Change this run's pacing and Wall Break box size."""
         menu=AdvancedMenu(self.display,self.session.get('advanced',DEFAULTS),
                           self.display.key_bindings,self.app)
-        menu.title='DEBUG / TESTING - CURRENT RUN PACING'
+        menu.title='DEBUG / TESTING - CURRENT RUN'
+        menu.subtitle='Changes apply only to this run; historical answers are retained.'
         menu.tabs=('Pacing',)
+        if self.session.get('sampling')=='wall_break':
+            menu.tab_fields={**menu.tab_fields,'Pacing':[*menu.tab_fields['Pacing'],('wall_spacing','Wall box size (pixels)')]}
+            menu.extra_defaults={'wall_spacing':self.session['spacing']}
+            menu.values['wall_spacing']=str(self.session['spacing'])
         menu.select_tab('Pacing')
         try:result=menu.show()
         finally:self.display.apply_app_settings(self.app)
@@ -115,27 +120,64 @@ class PauseMenu:
         try:
             self.apply_debug_pacing(result)
         except (ValueError,OSError) as error:
-            self.notice='Could not save timing changes: '+str(error)
+            self.notice='Debug changes: '+str(error)
 
     def apply_debug_pacing(self,values):
         before=validate(self.session.get('advanced',{}))
         after=validate({**before,**{key:values[key] for key in ('delay_mode','delay_ms')}})
         old={key:before[key] for key in ('delay_mode','delay_ms')}
         new={key:after[key] for key in old}
-        if old==new:
-            self.notice='Pacing unchanged.'
+        updated=dict(self.session)
+        if old!=new:
+            change=dict(at=datetime.now(timezone.utc).isoformat(),
+                        after_measured_answers=len(measured_trials(self.session)),
+                        before=old,after=new,source='pause_debug')
+            updated.update(advanced=after,
+                           fixation_ms=after['delay_ms'] if after['delay_mode']=='fixed' else None,
+                           timing_changes=[*self.session.get('timing_changes',[]),change])
+        resized=False
+        if self.session.get('sampling')=='wall_break' and 'wall_spacing' in values:
+            try:spacing=int(values['wall_spacing'])
+            except (TypeError,ValueError):raise ValueError('Wall box size must be a whole number.')
+            if spacing<1:raise ValueError('Wall box size must be positive.')
+            if spacing!=self.session['spacing']:
+                from wall_break import board_layout,grid_geometry,resize_board,resized_schedule
+                sizes=stimulus_sizes(self.display.font,after)
+                geometry=board_layout(self.session['width'],self.session['height'],
+                                      max(w for w,h in sizes),max(h for w,h in sizes),spacing)
+                if geometry['spacing']!=spacing:
+                    raise ValueError(f'Wall box size must be at least {geometry["spacing"]} pixels for this question size.')
+                state=resize_board(self.session,geometry)
+                count=len(measured_trials(self.session))
+                change=dict(at=datetime.now(timezone.utc).isoformat(),after_measured_answers=count,
+                            before=grid_geometry(self.session),after=geometry,state=state,source='pause_debug')
+                updated.update(geometry)
+                updated['wall_grid_changes']=[*self.session.get('wall_grid_changes',[]),change]
+                updated['schedule']=resized_schedule(updated)
+                resized=True
+        if old==new and not resized:
+            self.notice='Settings unchanged.'
             return
-        change=dict(at=datetime.now(timezone.utc).isoformat(),
-                    after_measured_answers=len(measured_trials(self.session)),
-                    before=old,after=new,source='pause_debug')
-        updated={**self.session,'advanced':after,
-                 'fixation_ms':after['delay_ms'] if after['delay_mode']=='fixed' else None,
-                 'timing_changes':[*self.session.get('timing_changes',[]),change]}
-        # Save first: a disk error must not silently change the running test.
-        save_session(self.path,updated)
+        # JSON is authoritative and can be saved even if the subsequent CSV export fails.
+        save_error=None
+        try:save_session(self.path,updated)
+        except OSError as error:
+            try:committed=load_session(self.path)==updated
+            except (OSError,ValueError):committed=False
+            if not committed:raise
+            save_error=error
+        if resized:
+            for index in range(len(measured_trials(self.session)),len(updated['schedule'])):
+                target=self.session['schedule'][index]
+                target.clear();target.update(updated['schedule'][index])
+                updated['schedule'][index]=target
+            self.display.wall_cache=None
         self.session.update(updated)
         self.display.configure(after)
-        self.notice='Pacing updated for upcoming questions. Change recorded in this run.'
+        self.notice=('Box size updated; cleared areas approximately preserved.' if resized else
+                     'Pacing updated for upcoming questions. Change recorded in this run.')
+        if save_error:
+            raise OSError('Changes saved, but CSV export failed: '+str(save_error)) from save_error
 
     def open_live(self):
         if not getattr(self.display,'live_features_enabled',live_features_active(self.app)):

@@ -163,6 +163,43 @@ class DisplayTests(unittest.TestCase):
             self.assertNotEqual(compatibility(session),compatibility(original))
             self.assertFalse((Path(directory)/'player_settings.json').exists())
 
+    def test_wall_debug_resize_retargets_the_paused_question(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from advanced_settings import AdvancedMenu
+        from game_core import PauseGame
+        from pause_menu import PauseMenu
+        from test_wall_break import session
+        from wall_break import next_pair,board_state
+        s=session();pair=next_pair(s);s['schedule'].extend(pair)
+        s['trials'].append(dict(pair[0],phase='measurement',correct=True,response_ms=500))
+        target=s['schedule'][1]
+        with TemporaryDirectory() as directory:
+            menu=PauseMenu(self.display,s,Path(directory)/'run.json')
+            def debug(advanced):
+                advanced.draw()
+                self.assertIn('wall_spacing',advanced.boxes)
+                self.assertEqual(advanced.values['wall_spacing'],str(s['spacing']))
+                return dict(delay_mode='auto',delay_ms=500,wall_spacing='72')
+            self.display.wall_cache=('old',None)
+            self.display.on_pause=lambda _:menu.open_debug()
+            def trial(current,*args):
+                self.assertIs(current,target)
+                self.assertIn(current['cell'],board_state(s)[1])
+                self.assertEqual(s['spacing'],72)
+                return dict(current)
+            calls=[]
+            def paused_trial(*args):
+                calls.append(1)
+                if len(calls)==1:raise PauseGame(False)
+                return trial(*args)
+            with patch.object(AdvancedMenu,'show',autospec=True,side_effect=debug), \
+                 patch.object(self.display,'_trial',side_effect=paused_trial) as attempt:
+                row=self.display.trial(target,250,5000,'measurement',2)
+            self.assertEqual(row['cell'],s['schedule'][1]['cell'])
+            self.assertEqual(attempt.call_count,2)
+            self.assertIsNone(self.display.wall_cache)
+
     def test_question_delay_modes_persist_and_change_trial_pacing(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

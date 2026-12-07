@@ -621,7 +621,11 @@ def cell_stats(session, reporting=False):
     columns, row_count = layout(session)
     grouped = {}
     for record in (reported_measured_trials(session) if reporting else measured_trials(session)):
-        grouped.setdefault(record["cell"], []).append(record)
+        if reporting and session.get('sampling')=='wall_break' and session.get('wall_grid_changes'):
+            from wall_break import report_cell
+            cell=report_cell(session,record)
+        else:cell=record["cell"]
+        if cell is not None:grouped.setdefault(cell, []).append(record)
     cells = {}
     for cell in range(columns * row_count):
         rows = grouped.get(cell, [])
@@ -717,6 +721,8 @@ def write_heatmap(path, session):
     baseline = f'{center["accuracy"]:.0%}' if center["n"] else "—"
     parts.append(f'<text x="28" y="{bottom+58}" font-size="14">Center baseline: {baseline} across {center["n"]} answers. Gray: no estimate. * fewer than 10 answers. Practice excluded.</text>')
     parts.append(f'<text x="28" y="{bottom+84}" font-size="13">Exploratory screen-region performance; gaze is not verified. Screen aspect ratio preserved; no spatial smoothing.</text>')
+    if session.get('wall_grid_changes'):
+        parts.append(f'<text x="28" y="{bottom+101}" font-size="13">Box size changed: historical positions are grouped into the current grid; some fall outside it.</text>')
     if adaptive:
         parts.append(f'<text x="28" y="{bottom+119}" font-size="20">Central detail: accuracy and answer count</text>')
         explored = [max(abs(c//columns-rows//2),abs(c%columns-columns//2))

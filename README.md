@@ -241,6 +241,14 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   finished and cannot be continued. Failed
   squares can be retried beyond the test mode's per-location repeat cap.
   Square spacing automatically grows to fit the question text (at least 48 px).
+  During a Wall Break run, **Pause > Debug / Testing** can change the box size.
+  At least half of a new square must overlap the old cleared area to remain cleared;
+  boundaries and the order of center-miss undo are approximate. Partial cracks,
+  per-square mistake counts, and waiting priorities reset. The change is saved
+  with the run; answers and their original positions are not rewritten. Reports
+  group old positions into the current grid, and positions outside that grid or
+  inside its center square do not appear in the peripheral map. Total answers
+  remain in the statistics.
   Calibration, if enabled, runs before the board appears. Exposure stays fixed.
   **Play time and pauses:** the pause menu, saved-run list, completion
   screen, and heatmap show accumulated active play time and pause count. Timing
@@ -847,6 +855,8 @@ stay unchanged. The saved run retains each pacing change with its previous/new
 values and completed-answer count. Reports label these runs **[timing changed]**
 and keep them separate from runs with unchanged settings, even if pacing is later
 restored to its original value. Resume keeps the latest saved pacing.
+Wall Break also offers **Wall box size (pixels)** here; resizing and its approximate
+progress transfer apply only to this run and are recorded for resume and starting points.
 
 ### Selecting a previous run
 

@@ -19,6 +19,103 @@ def answer(s,pair,correct):
 
 
 class WallBreakTests(unittest.TestCase):
+    def test_resize_preserves_area_history_pending_and_resume(self):
+        import copy,random
+        from game_core import adaptive_targets,measured_trials,cell_stats
+        from pause_menu import PauseMenu
+        from starting_points import snapshot_session
+        from live_dashboard import snapshot
+        from results_analysis import build_data
+        s=session();s['wall_break_version']=4
+        columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        for dr in range(-2,3):
+            for dc in range(-2,3):
+                if dr or dc:
+                    answer(s,adaptive_targets(s,middle+dr*columns+dc,'wall_break',random.Random(1),0),True)
+        old=copy.deepcopy(s)
+        pending=next_pair(s);s['schedule'].extend(pending)
+        held=s['schedule'][len(measured_trials(s))]
+        display=SimpleNamespace(font=SimpleNamespace(size=lambda text:(40,24)),key_bindings={},
+                                configure=lambda settings:None,wall_cache=('old',None))
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'wall.json'
+            menu=PauseMenu(display,s,path)
+            menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='72'))
+            self.assertEqual(s['spacing'],72)
+            self.assertEqual(s['trials'],old['trials'])
+            self.assertIs(held,s['schedule'][len(measured_trials(s))])
+            self.assertEqual(held['cell'],s['rows']//2*s['columns']+s['columns']//2)
+            self.assertIn(s['schedule'][-1]['cell'],board_state(s)[1])
+            self.assertIsNone(display.wall_cache)
+            self.assertEqual(board_details(load_session(path),True,True),board_details(s,True,True))
+            self.assertEqual(len(measured_trials(s)),48)
+            self.assertGreater(len(board_state(s)[0]),1)
+            from wall_break import cell_at_position
+            old_cleared=board_state(old)[0];new_cleared=board_state(s)[0]
+            old_points=set();new_points=set()
+            for y in range(0,s['height'],6):
+                for x in range(0,s['width'],6):
+                    if cell_at_position(old,x,y) in old_cleared:old_points.add((x,y))
+                    if cell_at_position(s,x,y) in new_cleared:new_points.add((x,y))
+            self.assertGreater(len(old_points&new_points)/len(old_points|new_points),.55)
+            self.assertEqual(snapshot(s)['recorded'],48)
+            self.assertLessEqual(sum(v['n'] for v in cell_stats(s,reporting=True).values()),48)
+            report=build_data(directory)[0]
+            self.assertEqual(len(report['trials']),48)
+            self.assertTrue(report['grid_changed'])
+            early=snapshot_session(s,20)
+            self.assertEqual(early['spacing'],old['spacing'])
+            self.assertEqual(board_state(early),board_state(dict(old,trials=old['trials'][:20])))
+            odd=snapshot_session(s,19)
+            self.assertIn(odd['schedule'][19]['cell'],board_state(odd)[1])
+            later=snapshot_session(s,48)
+            self.assertEqual(board_state(later),board_state(s))
+            before=copy.deepcopy(s)
+            with patch('pause_menu.save_session',side_effect=OSError('disk error')):
+                with self.assertRaises(OSError):
+                    menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='90'))
+            self.assertEqual(s,before)
+            with self.assertRaises(ValueError):
+                menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='10'))
+            self.assertEqual(s,before)
+            menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='90'))
+            self.assertEqual(len(s['wall_grid_changes']),2)
+            self.assertEqual(board_details(load_session(path),True,True),board_details(s,True,True))
+            self.assertEqual(snapshot_session(s,47)['spacing'],old['spacing'])
+            def saved_then_csv_failed(path,updated):
+                save_session(path,updated)
+                raise OSError('CSV error')
+            with patch('pause_menu.save_session',side_effect=saved_then_csv_failed):
+                with self.assertRaisesRegex(OSError,'Changes saved, but CSV export failed'):
+                    menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing='96'))
+            self.assertEqual(s['spacing'],96)
+            self.assertEqual(load_session(path),s)
+            for target in s['schedule'][48:50]:
+                s['trials'].append(dict(target,phase='measurement',correct=True,response_ms=500))
+            save_session(path,s)
+            self.assertEqual(board_state(load_session(path)),board_state(s))
+            self.assertEqual(board_state(snapshot_session(s,50)),board_state(s))
+
+    def test_resize_resets_cracks_and_replays_new_answers_only(self):
+        import random
+        from game_core import adaptive_targets
+        from pause_menu import PauseMenu
+        s=session();s.update(wall_break_version=4,wall_difficulty='medium',
+                             wall_rules=dict(hits_to_break=2,revival_misses=3))
+        columns=s['columns'];middle=s['rows']//2*columns+columns//2
+        pair=adaptive_targets(s,middle+1,'wall_break',random.Random(1),0)
+        answer(s,pair,True)
+        self.assertEqual(board_details(s,include_damage=True)[5][middle+1],1)
+        display=SimpleNamespace(font=SimpleNamespace(size=lambda text:(40,24)),key_bindings={},configure=lambda _:None)
+        with TemporaryDirectory() as directory:
+            menu=PauseMenu(display,s,Path(directory)/'wall.json')
+            menu.apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing=72))
+            self.assertEqual(board_details(s,include_damage=True)[5],{})
+            pair=next_pair(s);answer(s,pair,True)
+            self.assertEqual(board_details(s,include_damage=True)[5][pair[1]['cell']],1)
+            answer(s,pair,True)
+            self.assertIn(pair[1]['cell'],board_state(s)[0])
+
     def test_difficulties_accumulate_hits_and_reset_only_restored_squares(self):
         from wall_break import DIFFICULTIES
         from game_core import adaptive_targets

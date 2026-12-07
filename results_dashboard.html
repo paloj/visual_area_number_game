@@ -27,7 +27,7 @@ body[data-play="false"] [data-feature="play"],body[data-measurement="false"] [da
 <button id="resetView">Use view defaults</button> <button id="showAll">Show all features</button></details>
 <section class="page" data-page="overview"><h2 id="overviewTitle">Overview</h2><p id="notice"></p><div id="cards" class="cards"></div><p id="qualityNote" data-feature="analysis"></p>
 <p data-feature="analysis"><label><input id="quality" type="checkbox" checked> Exclude timing flagged trials</label></p></section>
-<section class="page" data-page="overview"><h2>Spatial accuracy</h2><p>Peripheral trials only. Grey = unmeasured; red = 0%, yellow = 50%, green = 100%. Hover a measured cell for counts. Cells show observations, without interpolation; small samples are uncertain.</p><div id="map"></div></section>
+<section class="page" data-page="overview"><h2>Spatial accuracy</h2><p>Peripheral trials only. Grey = unmeasured; red = 0%, yellow = 50%, green = 100%. Hover a measured cell for counts. Cells show observations, without interpolation; small samples are uncertain. After a Wall Break box-size change, positions are grouped into the current grid; positions outside it or inside its center square are omitted from this map.</p><div id="map"></div></section>
 <div class="split page" data-page="overview" data-feature="analysis"><section><h2>Question difficulty</h2><label>Group by <select id="group"><option value="operation">Operation</option><option value="answer">Correct answer</option><option value="question">Exact question</option><option value="operand">Contains Z / 1</option></select></label><p>Peripheral trials, sorted easiest first. Operand groups overlap. Different positions and exposures can confound difficulty; these are descriptive comparisons.</p><div class="scroll" id="difficulty"></div></section>
 <section><h2>Response time & answer sequences</h2><div id="response"></div><p>Response times use correct answers only and retain the game's recorded time origin. Repeats refer to consecutive expected answers within each run and trial type, before the timing filter. Balanced pools still allow natural streaks.</p><div id="repeats"></div></section></div>
 <section class="page" data-page="report"><h2>Saved heatmap report</h2><p id="reportNotice"></p><img id="savedReport" hidden alt="Saved heatmap report for the selected run" style="display:block;width:100%;height:auto"><p class="muted">This is the saved SVG report. It may be older than the latest answers; Overview calculates its map from the loaded answers.</p></section>
@@ -113,7 +113,7 @@ if(new Set(chosen.map(r=>r.group)).size>1){$('notice').textContent='Settings dif
 const seen=new Set(),raw=[];let duplicates=0;for(const r of chosen)for(const t of r.trials){if(seen.has(t.id)){duplicates++;continue}seen.add(t.id);raw.push(t)}
 const trials=clean(raw),p=trials.filter(t=>t.kind==='peripheral'),center=trials.filter(t=>t.kind==='center');
 $('notice').textContent=`${chosen.length} run(s), ${duplicates} identical inherited trial(s) removed. Combined accuracy is weighted by trial count; heavily sampled locations contribute more.`;
-const cells=new Map();for(const t of p){if(!cells.has(t.cell))cells.set(t.cell,[]);cells.get(t.cell).push(t)}
+const cells=new Map();for(const t of p){if(t.cell==null)continue;if(!cells.has(t.cell))cells.set(t.cell,[]);cells.get(t.cell).push(t)}
 const base=chosen[0],total=base.columns*base.rows-1;
 let cards;
 if(wall){const best=bestClear(base),secs=chosen.some(r=>r.seconds!=null)?chosen.reduce((s,r)=>s+(r.seconds||0),0):null;

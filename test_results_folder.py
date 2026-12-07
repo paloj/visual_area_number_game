@@ -23,6 +23,18 @@ class FolderResultsTests(unittest.TestCase):
                 session=dict(schema_version=1,seed=12,created_at='2026-12-06',player='Tester',width=800,height=600,grid=3,columns=3,rows=3,
                              schedule=[],trials=trials+[dict(trials[0],phase='excluded')],advanced=dict(DEFAULTS,delay_mode='auto'),**extra)
                 (folder/(name+'.json')).write_text(json.dumps(session),encoding='utf-8')
+            from test_wall_break import session as wall_session,answer
+            from wall_break import next_pair
+            from pause_menu import PauseMenu
+            from types import SimpleNamespace
+            resized=wall_session();resized.update(wall_break_version=4,created_at='2026-12-06')
+            for _ in range(4):answer(resized,next_pair(resized),True)
+            display=SimpleNamespace(font=SimpleNamespace(size=lambda text:(40,24)),key_bindings={},configure=lambda _:None)
+            path=folder/'resized.json'
+            PauseMenu(display,resized,path).apply_debug_pacing(dict(delay_mode='auto',delay_ms=500,wall_spacing=72))
+            answer(resized,next_pair(resized),True)
+            from game_core import save_session
+            save_session(path,resized)
             expected=build_data(folder)
             fixture=folder/'expected.txt';fixture.write_text(json.dumps(dict(expected=expected,defaults=DEFAULTS)),encoding='utf-8')
             self.run_js(r"""

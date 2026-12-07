@@ -39,6 +39,7 @@ function browserCompatibility(s){
     else if(a.delay_ms!==500)data.question_delay={mode:'fixed',ms:a.delay_ms};
 
     if(s.timing_changes?.length)data.timing_changes=s.timing_changes;
+    if(s.wall_grid_changes?.length)data.wall_grid_changes=s.wall_grid_changes.map(({after_measured_answers,before,after})=>({after_measured_answers,before,after}));
 
     return canonical(data);
 
@@ -46,15 +47,18 @@ function browserCompatibility(s){
 
 function browserCleared(s,records,columns,rows){
 
-    const middle=Math.floor(rows/2)*columns+Math.floor(columns/2),cleared=new Set([middle]);
+    const middle=Math.floor(rows/2)*columns+Math.floor(columns/2);
+    const change=s.wall_grid_changes?.at(-1),start=change?.after_measured_answers??0;
+    const cleared=new Set(change?change.state.cleared:[middle]);
 
-    let stack=[];const damage=new Map(),mistakes=new Map();
+    let stack=change?[...change.state.stack]:[];const damage=new Map(),mistakes=new Map();
 
     const rules=s.wall_rules||({easy:{hits_to_break:1,revival_misses:5},medium:{hits_to_break:2,revival_misses:3},hard:{hits_to_break:5,revival_misses:1}}[s.wall_difficulty||'easy']);
 
     if(!rules)return null;
 
-    records.forEach((r,index)=>{
+    records.slice(start).forEach((r,offset)=>{
+        const index=start+offset;
 
         if(r.kind==='center'){
 
@@ -109,7 +113,8 @@ function browserRun(s,file){
 
         const op=r.operation??'+';
 
-        if(!['center','peripheral'].includes(r.kind)||!Number.isInteger(r.cell)||r.cell<0||r.cell>=columns*rows||
+        if(!['center','peripheral'].includes(r.kind)||!Number.isInteger(r.cell)||r.cell<0||
+           (!s.wall_grid_changes?.length&&r.cell>=columns*rows)||
 
            !Number.isFinite(r.a)||!Number.isFinite(r.b)||!Number.isFinite(r.x)||!Number.isFinite(r.y)||!['+','-','*','/'].includes(op)||(op==='/'&&r.b===0))continue;
 
@@ -118,7 +123,15 @@ function browserRun(s,file){
         const operand=n=>n===0?(r.zero_symbol??'0'):String(n);
 
         const origin=(s.starting_point?.history_origins??[]).find(segment=>index<segment.end)?.created_at??s.created_at??null;
-        trials.push({id:canonical([s.seed??null,origin,r]),kind:r.kind,cell:r.cell,x:r.x,y:r.y,correct:!!r.correct,
+        let cell=r.cell;
+        if(s.sampling==='wall_break'&&s.wall_grid_changes?.length){
+            const middle=Math.floor(rows/2)*columns+Math.floor(columns/2);
+            const col=Math.floor((r.x-(s.grid_left??(width-columns*s.spacing)/2))/s.spacing);
+            const row=Math.floor((r.y-(s.grid_top??(height-rows*s.spacing)/2))/s.spacing);
+            cell=r.kind==='center'?middle:(col>=0&&col<columns&&row>=0&&row<rows?row*columns+col:null);
+            if(r.kind==='peripheral'&&cell===middle)cell=null;
+        }
+        trials.push({id:canonical([s.seed??null,origin,r]),kind:r.kind,cell,x:r.x,y:r.y,correct:!!r.correct,
 
             rt:r.response_ms??null,exposure:r.actual_exposure_ms??null,reliable:r.timing_reliable??null,operation:op,
 
@@ -136,7 +149,7 @@ function browserRun(s,file){
 
         seconds:s.wall_active_play_seconds??null,pauses:s.wall_pause_count??null,time_complete:s.wall_play_time_complete===true,
 
-        group:browserCompatibility(s),timing_changes:s.timing_changes??[],trials};
+        group:browserCompatibility(s),timing_changes:s.timing_changes??[],grid_changed:!!s.wall_grid_changes?.length,trials};
 
 }
 

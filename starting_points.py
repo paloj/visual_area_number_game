@@ -44,10 +44,22 @@ def snapshot_session(session, question):
             change for change in changes if change.get('after_measured_answers', 0) <= question]
         advanced = snapshot['advanced']
         snapshot['fixation_ms'] = advanced.get('delay_ms', 500) if advanced.get('delay_mode') == 'fixed' else None
+    grid_changes=snapshot.get('wall_grid_changes',[])
+    rewound=False
+    for change in reversed(grid_changes):
+        if change['after_measured_answers']>question:
+            snapshot.update(change['before'])
+            rewound=True
+    if grid_changes:
+        snapshot['wall_grid_changes']=[change for change in grid_changes
+                                       if change['after_measured_answers']<=question]
     if snapshot.get('sampling') in ('adaptive', 'wall_break'):
         snapshot['schedule'] = snapshot['schedule'][:question + question % 2]
         if question % 2 and len(snapshot['schedule']) != question + 1:
             raise ValueError('The saved game has no pending peripheral question.')
+        if rewound and question%2:
+            from wall_break import resized_schedule
+            snapshot['schedule']=resized_schedule(snapshot)
     snapshot['status'] = 'paused'
     if snapshot.get('sampling') == 'wall_break':
         from wall_break import board_complete

@@ -38,15 +38,82 @@ def neighboring_cells(cell,columns,rows):
             if new_row!=row or new_column!=column}
 
 
+def grid_geometry(session):
+    return {key:session[key] for key in ('columns','rows','spacing','grid_left','grid_top')}
+
+
+def cell_at_position(session,x,y):
+    columns,rows=layout(session)
+    column=math.floor((x-session['grid_left'])/session['spacing'])
+    row=math.floor((y-session['grid_top'])/session['spacing'])
+    return row*columns+column if 0<=column<columns and 0<=row<rows else None
+
+
+def report_cell(session,record):
+    if session.get('sampling')!='wall_break' or not session.get('wall_grid_changes'):
+        return record['cell']
+    columns,rows=layout(session)
+    middle=rows//2*columns+columns//2
+    if record['kind']=='center':return middle
+    cell=cell_at_position(session,record['x'],record['y'])
+    return None if cell==middle else cell
+
+
+def resize_board(session,geometry):
+    """Approximate cleared area by the overlap of old and new square footprints."""
+    old=grid_geometry(session)
+    cleared,_,_,stack,_,_=board_details(session,include_damage=True)
+    old_step,new_step=old['spacing'],geometry['spacing']
+    new_columns,new_rows=geometry['columns'],geometry['rows']
+    mapped=set()
+    overlaps={}
+    for row in range(new_rows):
+        y=geometry['grid_top']+row*new_step
+        for col in range(new_columns):
+            x=geometry['grid_left']+col*new_step
+            contributors=[]
+            first_row=max(0,math.floor((y-old['grid_top'])/old_step))
+            last_row=min(old['rows'],math.ceil((y+new_step-old['grid_top'])/old_step))
+            first_col=max(0,math.floor((x-old['grid_left'])/old_step))
+            last_col=min(old['columns'],math.ceil((x+new_step-old['grid_left'])/old_step))
+            for old_row in range(first_row,last_row):
+                oy=old['grid_top']+old_row*old_step
+                for old_col in range(first_col,last_col):
+                    cell=old_row*old['columns']+old_col
+                    if cell not in cleared:continue
+                    ox=old['grid_left']+old_col*old_step
+                    area=max(0,min(x+new_step,ox+old_step)-max(x,ox))*max(0,min(y+new_step,oy+old_step)-max(y,oy))
+                    if area:contributors.append((cell,area))
+            if sum(area for _,area in contributors)>=new_step*new_step/2:
+                cell=row*new_columns+col
+                mapped.add(cell);overlaps[cell]={old_cell for old_cell,_ in contributors}
+    middle=new_rows//2*new_columns+new_columns//2
+    mapped.add(middle)
+    if len(mapped)==new_columns*new_rows:
+        raise ValueError('This box size would clear the whole board. Choose another size.')
+    rank={cell:index for index,cell in enumerate(stack)}
+    new_stack=sorted(mapped-{middle},key=lambda cell:(max((rank.get(c,-1) for c in overlaps.get(cell,())),default=-1),cell))
+    return dict(cleared=sorted(mapped),stack=new_stack)
+
+
 def board_details(session,include_waits=False,include_damage=False):
     columns,rows=layout(session);middle=rows//2*columns+columns//2
     cleared={middle};stack=[];mistakes={};attempts=0
     undo_enabled=session.get('wall_break_version',2)>=2
     revival_enabled=session.get('wall_break_version',2)>=3
-    available=neighboring_cells(middle,columns,rows)
+    records=measured_trials(session)
+    changes=session.get('wall_grid_changes',[])
+    start=0
+    if changes:
+        change=changes[-1]
+        start=change['after_measured_answers']
+        cleared=set(change['state']['cleared'])
+        stack=change['state']['stack'].copy()
+        attempts=sum(record['kind']=='peripheral' for record in records[:start])
+    available=set().union(*(neighboring_cells(cell,columns,rows) for cell in cleared))-cleared
     waits={};tried=set()
     damage={};rule=rules(session)
-    for index,record in enumerate(measured_trials(session)):
+    for index,record in enumerate(records[start:],start):
         if include_waits:
             before=cleared.copy()
             if record['kind']=='peripheral':
@@ -127,6 +194,30 @@ def repair_pending_target(session):
         session['schedule'][index]=updated
 
 
+def resized_schedule(session):
+    """Keep pending questions but move their targets to the current board."""
+    schedule=list(session['schedule'])
+    count=len(measured_trials(session))
+    columns,rows=layout(session);spacing=session['spacing']
+    frontier=board_state(session)[1]
+    for index in range(count,len(schedule)):
+        target=dict(schedule[index])
+        if target['kind']=='center':
+            target.update(cell=rows//2*columns+columns//2,
+                          x=session['width']//2,y=session['height']//2)
+        else:
+            cell=cell_at_position(session,target['x'],target['y'])
+            if cell not in frontier:
+                pair=next_pair(session)
+                if not pair:raise ValueError('No available square remains on the resized board.')
+                cell=pair[1]['cell']
+            row,col=divmod(cell,columns)
+            target.update(cell=cell,x=round(session['width']/2+(col-columns//2)*spacing),
+                          y=round(session['height']/2+(row-rows//2)*spacing))
+        schedule[index]=target
+    return schedule
+
+
 def square_colors(mistakes,available):
     base=(24,37,49) if available else (20,27,36)
     border=(71,132,147) if available else (49,60,73)
@@ -139,7 +230,9 @@ def next_pair(session):
     cleared,frontier,count,_,_,waits=board_details(session,include_waits=True)
     if not frontier:return []
     rng=random.Random(f'{session["seed"]}:wall_break:{count}')
-    history=[r['cell'] for r in measured_trials(session) if r['kind']=='peripheral']
+    changes=session.get('wall_grid_changes',[])
+    start=changes[-1]['after_measured_answers'] if changes else 0
+    history=[r['cell'] for r in measured_trials(session)[start:] if r['kind']=='peripheral']
     previous=history[-2:]
     candidates=frontier-set(previous) or frontier
     candidates=sorted(candidates)

@@ -157,7 +157,7 @@ class AdvancedMenu:
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
         label(getattr(self,'title','CUSTOMIZE'),left,top)
-        label('Interface choices change menus only. Test settings stay the same.',left,top+s(36),(160,178,200))
+        label(getattr(self,'subtitle','Interface choices change menus only. Test settings stay the same.'),left,top+s(36),(160,178,200))
         self.buttons={};self.boxes={}
         tab_width=s(900)//len(self.visible_tabs())
         for i,tab in enumerate(self.visible_tabs()):
@@ -215,7 +215,8 @@ class AdvancedMenu:
             label('Delay mode: '+self.values['delay_mode'].title()+'   [M]',box.x+s(12),box.y+s(10))
             label('Auto: twice the planned exposure (150 ms -> 300 ms; 250 ms -> 500 ms).',left,top+s(325))
             label('Fixed: use the delay above, from 0 to 5000 ms. Auto ignores this value.',left,top+s(365))
-            label('Applies before every question, including calibration. Exposure stays unchanged.',left,top+s(405))
+            label('Box resizing approximates cleared areas; cracks and mistake counts reset.' if 'wall_spacing' in self.values else
+                  'Applies before every question, including calibration. Exposure stays unchanged.',left,top+s(405))
             label('Key release, saving and display synchronization can add time.',left,top+s(445),(160,178,200))
         if self.tab=='Questions':
             label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+s(145))
@@ -296,7 +297,7 @@ class AdvancedMenu:
                     elif key=='back':self.back=True
                     elif key=='keys':self.open_key_mappings()
                     else:
-                        self.values={k:str(v) for k,v in DEFAULTS.items()}
+                        self.values={k:str(v) for k,v in {**DEFAULTS,**getattr(self,'extra_defaults',{})}.items()}
                         self.app=validate_app_settings({})
                         self.sync_ui_scale()
                         self.error=''

@@ -30,6 +30,9 @@ def compatibility(session):
         data['question_delay']={'mode':'fixed','ms':advanced['delay_ms']}
     if session.get('timing_changes'):
         data['timing_changes']=session['timing_changes']
+    if session.get('wall_grid_changes'):
+        data['wall_grid_changes']=[{k:change[k] for k in ('after_measured_answers','before','after')}
+                                   for change in session['wall_grid_changes']]
     return json.dumps(data,sort_keys=True)
 
 
@@ -51,8 +54,12 @@ def build_data(directory,base=None,include_svg=True):
                 # Identical inherited rows in refinement copies count once when combined.
                 origin=next((segment['created_at'] for segment in origins if index<segment['end']),s.get('created_at'))
                 identity=json.dumps([s.get('seed'),origin,r],sort_keys=True)
+                if s.get('sampling')=='wall_break' and s.get('wall_grid_changes'):
+                    from wall_break import report_cell
+                    cell=report_cell(s,r)
+                else:cell=r['cell']
                 rows.append(dict(id=hashlib.sha256(identity.encode()).hexdigest(),kind=r['kind'],
-                    cell=r['cell'],x=r['x'],y=r['y'],correct=bool(r['correct']),
+                    cell=cell,x=r['x'],y=r['y'],correct=bool(r['correct']),
                     rt=r.get('response_ms'),exposure=r.get('actual_exposure_ms'),
                     reliable=r.get('timing_reliable'),operation=r.get('operation','+'),
                     question=question_text(r),answer=question_answer(r),response=r.get('response'),
@@ -71,7 +78,8 @@ def build_data(directory,base=None,include_svg=True):
             spacing=s.get('spacing'),exposure=s.get('exposure_ms'),cleared=cleared,
             seconds=s.get('wall_active_play_seconds'),pauses=s.get('wall_pause_count'),
             time_complete=s.get('wall_play_time_complete') is True,
-            group=compatibility(s),timing_changes=s.get('timing_changes',[]),trials=rows))
+            group=compatibility(s),timing_changes=s.get('timing_changes',[]),
+            grid_changed=bool(s.get('wall_grid_changes')),trials=rows))
     return runs
 
 
