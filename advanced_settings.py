@@ -5,7 +5,8 @@ DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
               font_size=32,background_hex='#0C121C',text_hex='#F5F5F5',fixation_hex='#788291',
               fixation_size_px=5,
               wall_crack_hex='#56616B',wall_crack_opacity=100,viewing_distance_cm='',monitor_width_cm='',
-              auto_pause_every=48,operations="+",delay_mode="fixed",delay_ms=500)
+              auto_pause_every=48,operations="+",delay_mode="fixed",delay_ms=500,
+              timing_check="relaxed")
 FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('minimum_frames','Minimum calibration frames'),
         ('calibration_radius_px','Calibration distance (pixels)'),
@@ -44,6 +45,8 @@ def validate(values):
         else:result[key]=''
     if result['delay_mode'] not in ('auto','fixed'):
         raise ValueError('Question delay mode must be Auto or Fixed.')
+    if result['timing_check'] not in ('relaxed','strict'):
+        raise ValueError('Timing check must be Relaxed or Strict.')
     operations=str(result['operations']).replace(' ','')
     if not operations or any(op not in '+-*/' for op in operations):
         raise ValueError('Select at least one arithmetic operation.')
@@ -199,6 +202,13 @@ class AdvancedMenu:
             box=pg.Rect(left,top+s(510),s(900),s(42));self.buttons['show_intro']=box
             pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
             label(('[x] ' if self.app['show_intro'] else '[ ] ')+'Show pre-game instructions (new and continued games)   [I]',box.x+s(12),box.y+s(10))
+        if self.tab=='Timing':
+            box=pg.Rect(left,top+s(340),s(900),s(42));self.buttons['timing_check']=box
+            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            label('Timing check: '+self.values['timing_check'].title()+'   [T]',box.x+s(12),box.y+s(10))
+            label('Relaxed: flags only clear failures, such as a skipped refresh or an exposure over a frame off.',left,top+s(395))
+            label('Strict: also flags unverified refresh sync and any jitter in the refresh cadence.',left,top+s(430))
+            label('Flagged trials stay recorded; strict can flag every trial on displays that cannot verify sync.',left,top+s(465),(160,178,200))
         if self.tab=='Pacing':
             box=pg.Rect(left,top+s(255),s(900),s(42));self.buttons['delay_mode']=box
             pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
@@ -252,6 +262,9 @@ class AdvancedMenu:
             pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6));label(title,box.x+s(16),box.y+s(10))
         pg.display.flip()
 
+    def toggle_timing_check(self):
+        self.values['timing_check']='strict' if self.values['timing_check']=='relaxed' else 'relaxed'
+
     def apply(self):
         try:self.result=validate(self.values)
         except ValueError as error:self.error=str(error)
@@ -274,6 +287,7 @@ class AdvancedMenu:
                         presets=list(INTERFACE_PRESETS)
                         self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
                     elif key=='delay_mode':self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
+                    elif key=='timing_check':self.toggle_timing_check()
                     elif key=='show_intro':self.app['show_intro']=not self.app['show_intro']
                     elif key=='ui_scale':self.cycle_ui_scale()
                     elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
@@ -293,6 +307,7 @@ class AdvancedMenu:
                 tabs=self.visible_tabs()
                 self.select_tab(tabs[(tabs.index(self.tab)+1)%len(tabs)] if self.tab in tabs else 'Interface')
             elif event.key==pg.K_k:self.open_key_mappings()
+            elif self.tab=='Timing' and event.key==pg.K_t:self.toggle_timing_check()
             elif self.tab=='Pacing' and event.key==pg.K_m:self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
             elif self.tab=='Interface' and event.key==pg.K_p:
                 presets=list(INTERFACE_PRESETS)

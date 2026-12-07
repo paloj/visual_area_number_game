@@ -223,6 +223,17 @@ class DisplayTests(unittest.TestCase):
         pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
         with self.assertRaises(ReturnToMenu):FineCalibrationMenu(self.display,200,190,dict(frame_ms=5)).show()
 
+    def test_exposure_choice_menu_returns_selected_whole_frame_value(self):
+        from calibration_ui import ExposureChoiceMenu
+        from timing import exposure_alternatives
+        timing=dict(sync_verified=True,frame_ms=1000/120,refresh_hz=120)
+        pg=self.display.pg
+        pg.event.clear()
+        pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_DOWN))
+        pg.event.post(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        chosen=ExposureChoiceMenu(self.display,195,exposure_alternatives(195,timing),timing).show()
+        self.assertAlmostEqual(chosen,24*1000/120)
+
     @classmethod
     def setUpClass(cls):
         os.environ['SDL_VIDEODRIVER'] = 'dummy'
@@ -261,6 +272,7 @@ class DisplayTests(unittest.TestCase):
         return result
 
     def test_first_answer_and_fixed_exposure(self):
+        self.display.advanced['timing_check'] = 'strict'
         row = self.run_trial([self.display.pg.K_5, self.display.pg.K_3])
         self.assertTrue(row['correct'])
         self.assertEqual(row['response'], 5)

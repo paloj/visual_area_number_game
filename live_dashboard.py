@@ -44,7 +44,9 @@ def write_current_view(directory,output_directory=None,results_name='results_ana
 
 def snapshot(session):
     trials=[r for r in session['trials'] if r.get('phase')=='measurement']
-    valid=[r for r in trials if r.get('timing_reliable') is not False]
+    # Timing-flagged trials stay visible live (many displays can't verify sync, which flags every trial);
+    # they are still counted in `flagged`.
+    valid=trials
     def stats(rows):
         times=[r['response_ms'] for r in rows if r.get('correct') and isinstance(r.get('response_ms'),(int,float))]
         return dict(n=len(rows),correct=sum(bool(r.get('correct')) for r in rows),mean_ms=mean(times) if times else None)
@@ -55,7 +57,7 @@ def snapshot(session):
         mode=session.get('sampling','legacy'),exposure=session.get('exposure_ms'),
         width=session['width'],height=session['height'],columns=session.get('columns',session.get('grid',9)),
         rows=session.get('rows',session.get('grid',9)),spacing=session.get('spacing'),
-        recorded=len(trials),flagged=len(trials)-len(valid),unknown=sum(r.get('timing_reliable') is None for r in trials),
+        recorded=len(trials),flagged=sum(r.get('timing_reliable') is False for r in trials),unknown=sum(r.get('timing_reliable') is None for r in trials),
         center=stats([r for r in valid if r['kind']=='center']),
         peripheral=stats([r for r in valid if r['kind']=='peripheral']),
         cells={cell:stats(rows) for cell,rows in cells.items()},

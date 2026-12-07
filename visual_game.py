@@ -16,7 +16,7 @@ from game_core import (SCHEMA_VERSION, adaptive_layout, adaptive_pair, layout,
 from sampling_modes import whole_screen_plan, whole_screen_schedule
 from advanced_settings import DEFAULTS, validate as validate_advanced, rgb, DEFAULT_KEY_BINDINGS, key_label, question_delay_ms
 from player_settings import load_key_bindings, load_app_settings
-from timing import display_metadata, assess_refresh, exposure_plan, trial_quality
+from timing import display_metadata, assess_refresh, exposure_plan, exposure_alternatives, trial_quality
 from ui_scale import resolve_scale, scaled
 
 PRACTICE_DURATIONS = [1000, 750, 500, 350, 250, 150]
@@ -114,6 +114,10 @@ class Display:
                 raise PauseGame
         return events
 
+    def choose_exposure(self,requested,alternatives,timing):
+        from calibration_ui import ExposureChoiceMenu
+        return ExposureChoiceMenu(self,requested,alternatives,timing).show()
+
     def choose_fine_calibration(self,duration,candidate,timing):
         from calibration_ui import FineCalibrationMenu
         return FineCalibrationMenu(self,duration,candidate,timing).show()
@@ -186,7 +190,8 @@ class Display:
             self.pg.display.flip();stamps.append(time.perf_counter())
         intervals=[(b-a)*1000 for a,b in zip(stamps[9:],stamps[10:])]
         self.timing={**metadata,**assess_refresh(intervals,metadata['refresh_hz'],
-                     self.vsync_requested,metadata['renderer_vsync']),
+                     self.vsync_requested,metadata['renderer_vsync'],
+                     strict=self.advanced.get('timing_check')=='strict'),
                      'vsync_requested':self.vsync_requested,'fullscreen':not self.windowed,
                      'logical_resolution':[self.width,self.height],
                      'backend_error':self.backend_error,'checked_at':datetime.now(timezone.utc).isoformat()}
@@ -348,7 +353,8 @@ class Display:
                 break
             if not frames or actual is not None:self.clock.tick(1000)
         quality=trial_quality(self.timing,intervals,frames,actual,plan['planned_exposure_ms'],
-                              (onset-pre_onset)*1000 if pre_onset else None)
+                              (onset-pre_onset)*1000 if pre_onset else None,
+                              strict=self.advanced.get('timing_check')=='strict')
         return dict(trial=number, phase=phase, **target, exposure_ms=exposure_ms,
                     **plan,**quality,display_check_index=self.timing_history_index,
                     timing_mode='frame_counted' if frames else 'software_timer',
@@ -414,6 +420,9 @@ def record_display_check(display,session,path):
     if not hasattr(display,'check_timing'):return  # Lightweight integration-test displays.
     check=display.check_timing()
     original=session.get('display_settings')
+    if original and check.get('sync_verified') and not original.get('sync_verified'):
+        # Keep the timing mode the run started with, so exposures do not change after a resume.
+        check.update(sync_verified=False,timing_status='unverified')
     if original:
         previous=original.get('refresh_hz');current=check.get('refresh_hz')
         changed=(original.get('sync_verified')!=check.get('sync_verified') or
@@ -620,6 +629,13 @@ def _run_once(args):
         else:
             timing_note='Refresh sync is unverified. Trials will be flagged; short calibration is disabled.'
         if session.get('exposure_ms') is not None and hasattr(display,'timing'):
+            alternatives=(exposure_alternatives(session['exposure_ms'],display.timing)
+                          if not session['trials'] and hasattr(display,'choose_exposure') else None)
+            if alternatives:
+                chosen=display.choose_exposure(session['exposure_ms'],alternatives,display.timing)
+                if chosen!=session['exposure_ms']:
+                    session['requested_exposure_ms']=session['exposure_ms']
+                    session['exposure_ms']=round(chosen,4)
             plan=exposure_plan(session['exposure_ms'],display.timing)
             if session['exposure_ms']<150 and not display.timing.get('sync_verified'):
                 raise ValueError('Exposures below 150 ms require stable refresh synchronization. Use a longer exposure or fix display timing.')

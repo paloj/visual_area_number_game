@@ -51,10 +51,15 @@ def display_metadata(pg):
     return result
 
 
-def assess_refresh(intervals_ms, refresh_hz, vsync_requested, renderer_vsync):
+def assess_refresh(intervals_ms, refresh_hz, vsync_requested, renderer_vsync, strict=False):
+    """Relaxed accepts occasional late/early timestamp pairs when median and mean match the refresh."""
     median=statistics.median(intervals_ms) if intervals_ms else None
     expected=1000/refresh_hz if refresh_hz and refresh_hz>0 else None
-    stable=bool(expected and intervals_ms and all(abs(t-expected)<=expected*.25 for t in intervals_ms))
+    if strict:
+        stable=bool(expected and intervals_ms and all(abs(t-expected)<=expected*.25 for t in intervals_ms))
+    else:
+        stable=bool(expected and intervals_ms and abs(median-expected)<=expected*.1
+                    and abs(statistics.fmean(intervals_ms)-expected)<=expected*.1)
     verified=bool(stable and vsync_requested and renderer_vsync)
     return dict(sync_verified=verified,verification='software cadence only; physical display timing unverified',
                 frame_ms=expected,median_present_interval_ms=median,
@@ -70,17 +75,34 @@ def exposure_plan(requested_ms, timing):
     return dict(exposure_frames=None,planned_exposure_ms=float(requested_ms))
 
 
-def trial_quality(timing, intervals, frames, actual_ms, planned_ms, onset_interval=None):
+def exposure_alternatives(requested_ms, timing, tolerance_ms=0.5):
+    """Nearest whole-frame exposures when the request cannot be shown accurately, else None."""
+    frame=timing.get('frame_ms')
+    if not (timing.get('sync_verified') and frame):return None
+    planned=exposure_plan(requested_ms,timing)['planned_exposure_ms']
+    if abs(planned-requested_ms)<=tolerance_ms:return None
+    below=math.floor(requested_ms/frame)
+    return dict(planned=planned,lower=below*frame if below>=1 else None,upper=(below+1)*frame)
+
+
+def trial_quality(timing, intervals, frames, actual_ms, planned_ms, onset_interval=None, strict=False):
+    """Flag trials with timing problems.
+
+    Relaxed (default) tolerates software timestamp jitter and unverified sync, and flags only
+    clear failures: a skipped refresh or an exposure off by more than about a frame.
+    Strict flags unverified sync and any deviation from the refresh cadence.
+    """
     flags=[]
-    if not timing.get('sync_verified'):flags.append('refresh_sync_unverified')
+    if strict and not timing.get('sync_verified'):flags.append('refresh_sync_unverified')
     frame=timing.get('frame_ms')
     if frames and frame:
-        if any(t>frame*1.5 for t in intervals):flags.append('missed_refresh')
-        if any(t<frame*.5 for t in intervals):flags.append('presentation_not_refresh_aligned')
-        if onset_interval is not None and abs(onset_interval-frame)>frame*.5:
-            flags.append('onset_interval_unstable')
-        if abs(actual_ms-planned_ms)>frame*.5:flags.append('exposure_duration_mismatch')
-    elif abs(actual_ms-planned_ms)>5:flags.append('software_timer_overrun')
+        if any(t>frame*(1.5 if strict else 2.5) for t in intervals):flags.append('missed_refresh')
+        if strict:
+            if any(t<frame*.5 for t in intervals):flags.append('presentation_not_refresh_aligned')
+            if onset_interval is not None and abs(onset_interval-frame)>frame*.5:
+                flags.append('onset_interval_unstable')
+        if abs(actual_ms-planned_ms)>frame*(.5 if strict else 1.5):flags.append('exposure_duration_mismatch')
+    elif abs(actual_ms-planned_ms)>(5 if strict else max(5,1.5*(frame or 0))):flags.append('software_timer_overrun')
     return dict(timing_reliable=not flags,timing_flags=flags,
                 software_exposure_ms=round(actual_ms,4),
                 max_present_interval_ms=round(max(intervals),4) if intervals else None,

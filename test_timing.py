@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from advanced_settings import DEFAULTS, validate, rgb
-from timing import assess_refresh, exposure_plan, trial_quality, calibration_durations
+from timing import assess_refresh, exposure_plan, exposure_alternatives, trial_quality, calibration_durations
 from visual_game import record_display_check
 from test_calibration import CalibrationDisplay, session
 from calibration import calibrate
@@ -17,7 +17,29 @@ class TimingTests(unittest.TestCase):
         for intervals,rate,requested,renderer in [([6.94]*60,100,True,True),
                 ([10]*59+[20],100,True,True),([10]*60,None,True,True),
                 ([10]*60,100,False,True),([10]*60,100,True,False)]:
+            self.assertFalse(assess_refresh(intervals,rate,requested,renderer,strict=True)['sync_verified'])
+        for intervals,rate,requested,renderer in [([6.94]*60,100,True,True),([10]*60,None,True,True),
+                ([10]*60,100,False,True),([10]*60,100,True,False)]:
             self.assertFalse(assess_refresh(intervals,rate,requested,renderer)['sync_verified'])
+
+    def test_relaxed_sync_tolerates_late_early_timestamp_pairs(self):
+        jittery=([8.33]*10+[10.8,5.9])*5
+        self.assertFalse(assess_refresh(jittery,120,True,True,strict=True)['sync_verified'])
+        self.assertTrue(assess_refresh(jittery,120,True,True)['sync_verified'])
+
+    def test_inaccurate_fixed_exposure_offers_whole_frame_alternatives(self):
+        timing=dict(sync_verified=True,frame_ms=1000/120)
+        self.assertIsNone(exposure_alternatives(200,timing))
+        found=exposure_alternatives(195,timing)
+        self.assertAlmostEqual(found['lower'],23*1000/120)
+        self.assertAlmostEqual(found['upper'],24*1000/120)
+        self.assertIsNone(exposure_alternatives(5,dict(sync_verified=True,frame_ms=10))['lower'])
+        self.assertIsNone(exposure_alternatives(195,dict(sync_verified=False,frame_ms=1000/120)))
+
+    def test_calibration_only_offers_whole_frame_exposures(self):
+        frame=1000/120
+        durations=calibration_durations(dict(sync_verified=True,frame_ms=frame))
+        self.assertTrue(durations and all(abs(v/frame-round(v/frame))<1e-8 for v in durations))
 
     def test_frame_rounding_and_minimum(self):
         timing=dict(sync_verified=True,frame_ms=1000/60)
@@ -29,12 +51,21 @@ class TimingTests(unittest.TestCase):
 
     def test_flags_for_delays_and_missing_sync(self):
         timing=dict(sync_verified=True,frame_ms=10)
-        good=trial_quality(timing,[10,10],2,20,20,10)
+        good=trial_quality(timing,[10,10],2,20,20,10,strict=True)
         self.assertTrue(good['timing_reliable'])
-        bad=trial_quality(timing,[10,20],2,30,20,20)
+        bad=trial_quality(timing,[10,20],2,30,20,20,strict=True)
         self.assertEqual(set(bad['timing_flags']),{'missed_refresh','exposure_duration_mismatch','onset_interval_unstable'})
-        self.assertIn('presentation_not_refresh_aligned',trial_quality(timing,[1,1],2,2,20)['timing_flags'])
-        self.assertFalse(trial_quality({},[],None,150,150)['timing_reliable'])
+        self.assertIn('presentation_not_refresh_aligned',trial_quality(timing,[1,1],2,2,20,strict=True)['timing_flags'])
+        self.assertFalse(trial_quality({},[],None,150,150,strict=True)['timing_reliable'])
+
+    def test_relaxed_default_tolerates_jitter_and_unverified_sync(self):
+        timing=dict(sync_verified=False,frame_ms=1000/120)
+        self.assertTrue(trial_quality(timing,[],None,207.1,200)['timing_reliable'])
+        self.assertIn('software_timer_overrun',trial_quality(timing,[],None,230,200)['timing_flags'])
+        self.assertIn('refresh_sync_unverified',trial_quality(timing,[],None,207.1,200,strict=True)['timing_flags'])
+        verified=dict(sync_verified=True,frame_ms=10)
+        self.assertTrue(trial_quality(verified,[6,14],2,20,20,15)['timing_reliable'])
+        self.assertIn('missed_refresh',trial_quality(verified,[10,30],2,40,20)['timing_flags'])
 
     def test_short_calibration_is_opt_in_and_monitor_limited(self):
         timing=dict(sync_verified=True,frame_ms=10)
