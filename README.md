@@ -2,7 +2,7 @@
 
 The revised game is **`visual_game.py`**. It measures addition-task accuracy and
 response time across screen regions while the player keeps looking at the center.
-The original `numberadding.py` and its local edits are preserved as a legacy prototype.
+The original prototype is archived under `legacy/`, separate from the current application.
 
 See [the development roadmap](ROADMAP.md) for planned features and release targets.
 The [competitor comparison](COMPETITOR_COMPARISON.md) documents related products,
@@ -192,15 +192,27 @@ If sync cannot be established, the game permits an explicitly flagged explorator
 run using its software timer at 150 ms or longer. Short calibration is disabled,
 and manually requested exposures below 150 ms are rejected. It never treats a
 reported VSync setting alone as sufficient. Moving to another display pauses the
-test; resumed runs require the saved monitor, window dimensions, sync status, and
-refresh rate (within 1%). Older trials remain unchecked rather than being relabeled.
+test; resumed runs require the saved monitor, window dimensions, renderer VSync
+setting and refresh rate (within 1%) when that information is available. Temporary
+changes in cadence verification are recorded without blocking resume. The original
+frame-counted or software-timer exposure plan is preserved independently of the
+latest verification result. Older trials remain unchecked rather than being relabeled.
 
 Saved display details include monitor name/index, display and window resolution,
 reported refresh rate, renderer, fullscreen state, Pygame/SDL versions, and software
 cadence diagnostics. Brightness, overdrive, VRR configuration, pixel response,
 input hardware latency, and physical display delay are not measured by this check.
-The metadata bridge currently supports the bundled Windows SDL library; unsupported
-platforms fall back to unverified timing. Physical timing requires external validation.
+Refresh rate and VSync state use pygame-ce's cross-platform
+`pygame.display.get_current_refresh_rate()` and `pygame.display.is_vsync()` APIs
+on Windows, Linux (including X11/Wayland), and macOS. The refresh rate is for the
+current window, not simply the first desktop. Unknown rates remain unknown;
+no 60 Hz assumption is made. VSync plus a stable software cadence is still required
+before frame-aligned timing is enabled. Saved metadata identifies the API source.
+
+The bundled Windows SDL bridge remains optional for additional monitor/renderer
+metadata and as a fallback if the public APIs are unavailable. Persistent physical
+monitor identity is still Windows-only. Missing API support or unavailable timing
+information falls back to unverified timing. Physical timing requires external validation.
 
 From the main menu, choose **Start a new run**, then click the mode selector to choose:
 
@@ -615,63 +627,10 @@ Run automated checks with the project's `.venv` (not a global Python):
 Dashboard JavaScript regression tests also run when Node.js is installed; otherwise
 those tests are skipped. Node.js is not needed to play the game or use the dashboard.
 
-## Legacy project notes (2021-2022)
+## Historical prototype
 
-The instructions below describe only the original `numberadding.py` prototype.
-
-# visual_area_number_game
-Game that shows a simple number adding questions on different parts of screen for a short time to determine the "heatmap" of visual area of understanding of what you see
-
-Recuirements:
-- Python 3.x
-
-Imports:
-- import sys
-- from cv2 import WND_PROP_OPENGL, cv2
-- from time import sleep
-- from time import perf_counter_ns as pt
-- from datetime import datetime
-- import numpy as np
-- import string
-- import random
-- import csv
-  
- Run:
- - python3 numberadding.py
- 
- Commandline arguments (optional):
- -myname -maxtimenumbershowinginms -mintimenumbershowinginms
- 
- How to run examples:
- - python3 numberadding.py (name input will be propted)
- - python3 numberadding.py -muburns (no name input prompt)
- - python3 numberadding.py -mrburns -2000 -200 (custom times for max and min times for number question on screen)
-
-
-
-#################################################################################
-###                             README
-#################################################################################
-
-How much do you understand of what you see?
-To be more spesific, how far off from the center of your vision can something that requires thinking be at?
-
-Description of the test environment (COMPLETELY UNDETERMINED)
-- The subject will be sitting and staring a screen from a distance of 50cm(?)
-- The center of the screen will be leveled to eyesight level (+-?)
-- The minimum size of the screen/monitor for this game is still indeterminate!! But it will need to be a lot bigger than 15". Closer to 32". THIS IS VITAL TO FIGURE OUT THE CORRECT SCALE!
-- The subject will use a 9-digit keypad to insert required data (voice?)
-
-PROCEDURE:
-- The screen will be in full screen mode displaying a crosshair(?) or a circle(?) in the center of the screen. Or nothing?
-- A random numbers whose sum is from 0 to 9 will appear on the center of the screen. i.ex. 0+0, 2+2, 8+1, 5+0, 3+3, 7+1. Gradyally appearing a shorter and shorter amount of time
-(The size and color of the numbers and the backgroud will vary and will be recorded?)
-- The subject must give a correct answer to the sum by pressing a corresponding number from the 9-digit keypad
-- The system will record the time it took the pair of numbers to appear to the point the subject gave the correct or incorrect input from the keypad
-- Gradually every other appearing pair of nubers will start to appear in off center of the screen. In random position but slowly moving away from the center
-Every other on the center, and every other randomly off center.
-- After hundreds of tests it will be possible to create an area where the subjects will get the answer right and where the answers will start to go wrong as a heatmap. This will represent the visual area of understanding of the subject.
-
+The original OpenCV implementation and notes are archived in `legacy/`.
+They are not part of the supported Windows/Linux/macOS application or installer.
 
 ### Interface presets and overrides
 
@@ -941,3 +900,18 @@ the configurable range is 4-1024. If the chosen minimum prevents fitting, the pr
 warns about overlap. The saved fixed font remains available when fitting is disabled.
 These settings persist and are stored with results. Each presented trial records
 its rendered font size; debug changes are also recorded in the run history.
+
+
+### Live-view update latency
+
+Live views and their heatmap/stat widgets subscribe to saved-answer notifications
+using server-sent events. The existing background worker checks for file changes
+about every 50 ms and notifies connected views, which fetch the latest snapshot.
+This removes the normal one-second polling wait without putting browser or network
+work in the stimulus timing loop. Updates follow completion of the exposure and
+saving, not an early keypress while a question is still displayed.
+
+The refresh control sets fallback polling (and demo playback). Polling continues
+if event streams are unavailable; streams reconnect automatically after the game
+worker restarts. Multiple widgets can stay connected without blocking snapshots.
+Reload/regenerate older live HTML files to use this behavior.

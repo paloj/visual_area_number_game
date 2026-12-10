@@ -4,7 +4,9 @@ import json
 import multiprocessing
 import re
 import secrets
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
+import time
 from pathlib import Path
 from statistics import mean
 from urllib.parse import parse_qs, urlsplit
@@ -81,14 +83,40 @@ def make_server(path,port=0,token=None):
     prefs=json.dumps(load_app_settings(path.parent/'player_settings.json'))
     template=Path(__file__).with_name('live_dashboard.html').read_text(encoding='utf-8').replace('__HUB_PREFS__',prefs).encode('utf-8')
     cache={}
+    cache_lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_GET(self):
+            if urlsplit(self.path).path=='/events':return self.get_response()
+            with cache_lock:return self.get_response()
+
+        def get_response(self):
             parts=urlsplit(self.path)
             route=parts.path
-            if token is not None and (route not in ('/snapshot','/results','/result-svg') or not secrets.compare_digest(
+            if token is not None and (route not in ('/snapshot','/results','/result-svg','/events') or not secrets.compare_digest(
                     parse_qs(parts.query).get('token',[''])[0].encode('utf-8'),token.encode('utf-8'))):
                 self.send_error(403,'Invalid current live view token');return
+            if route=='/events':
+                self.send_response(200)
+                self.send_header('Content-Type','text/event-stream')
+                self.send_header('Cache-Control','no-store')
+                if token is not None:self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                previous=None;heartbeat=0
+                try:
+                    while True:
+                        try:
+                            stat=path.stat();version=(stat.st_mtime_ns,stat.st_size)
+                        except OSError:version=None
+                        now=time.monotonic()
+                        if version!=previous:
+                            self.wfile.write(b'data: saved\n\n');previous=version
+                            self.wfile.flush();heartbeat=now
+                        elif now-heartbeat>=5:
+                            self.wfile.write(b': heartbeat\n\n');self.wfile.flush();heartbeat=now
+                        time.sleep(.05)
+                except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError,OSError):pass
+                return
             if route in PAGE_ROUTES:body=template;mime='text/html; charset=utf-8'
             elif route=='/results' and token is not None:
                 try:
@@ -135,7 +163,7 @@ def make_server(path,port=0,token=None):
             self.end_headers()
             try:self.wfile.write(body)
             except (BrokenPipeError,ConnectionResetError):pass
-    return HTTPServer(('127.0.0.1',port),Handler)
+    return ThreadingHTTPServer(('127.0.0.1',port),Handler)
 
 
 def _serve_current(path,token,port,connection):

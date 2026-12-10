@@ -45,7 +45,7 @@ They are defined in `PLATFORMS` in `build_installer.py` and mirrored in
 5. Setup never touches anything outside the extracted folder. It may recreate `.venv` and `.runtime/`. It must **never** modify or delete `saves/`.
 6. Setup is idempotent and safe to re-run (also after the folder is moved).
 7. Line endings in the zip: `.sh`/`.command` = LF, `.bat` = CRLF (builder normalizes; `.gitattributes` enforces in git). Scripts and `.command` files are stored with mode 0755.
-8. Only `pygame-ce` (never plain `pygame`) and `resvg-py` are runtime dependencies. `numberadding.py` is a legacy prototype with its own dependencies and is not covered.
+8. Only `pygame-ce` (never plain `pygame`) and `resvg-py` are runtime dependencies. The `legacy/` archive is excluded from the installer.
 9. The zip excludes tests, `saves/`, hidden files, `.venv`, `.runtime`, `dist/`, `make_zip.bat` and `Install Game.bat`.
 10. `tools/verify_installer.py` must keep `PIP_NO_INDEX=1` in its environment so an offline-install regression cannot be hidden by an internet fallback.
 

@@ -54,8 +54,22 @@ def display_metadata(pg):
                   sdl_version=list(pg.get_sdl_version()),window_size=list(pg.display.get_window_size()),
                   desktop_sizes=[list(s) for s in pg.display.get_desktop_sizes()],
                   refresh_hz=None,monitor_name=None,monitor_id=monitor_identity(pg),
-                  renderer=None,renderer_vsync=False)
+                  renderer=None,renderer_vsync=None)
+    errors=[]
+    try:
+        refresh=pg.display.get_current_refresh_rate()
+        result['refresh_hz']=refresh if isinstance(refresh,(int,float)) and math.isfinite(refresh) and refresh>0 else None
+        result['refresh_source']='pygame.display.get_current_refresh_rate'
+    except (AttributeError,OSError,pg.error) as error:
+        errors.append('refresh: '+str(error))
+    try:
+        result['renderer_vsync']=bool(pg.display.is_vsync())
+        result['vsync_source']='pygame.display.is_vsync'
+    except (AttributeError,OSError,pg.error) as error:
+        errors.append('vsync: '+str(error))
+    if errors:result['metadata_error']='; '.join(errors)
     # Use the same SDL library as Pygame, not an unrelated system installation.
+    if os.name!='nt':return result
     library=Path(pg.__file__).parent/'SDL2.dll'
     if not library.exists():return result
     class Mode(ctypes.Structure):
@@ -83,14 +97,18 @@ def display_metadata(pg):
             result['monitor_name']=name.decode('utf-8',errors='replace') if name else None
             mode=Mode()
             if sdl.SDL_GetCurrentDisplayMode(index,ctypes.byref(mode))==0:
-                result['refresh_hz']=mode.refresh_rate or None
+                if 'refresh_source' not in result:
+                    result['refresh_hz']=mode.refresh_rate if mode.refresh_rate>0 else None
+                    result['refresh_source']='SDL_GetCurrentDisplayMode'
                 result['display_resolution']=[mode.w,mode.h]
         renderer=sdl.SDL_GetRenderer(window)
         if renderer:
             info=RendererInfo()
             if sdl.SDL_GetRendererInfo(renderer,ctypes.byref(info))==0:
                 result['renderer']=info.name.decode('utf-8',errors='replace')
-                result['renderer_vsync']=bool(info.flags & 4)  # SDL_RENDERER_PRESENTVSYNC
+                if 'vsync_source' not in result:
+                    result['renderer_vsync']=bool(info.flags & 4)  # SDL_RENDERER_PRESENTVSYNC
+                    result['vsync_source']='SDL_GetRendererInfo'
     except (OSError,AttributeError,ImportError,pg.error) as error:
         result['metadata_error']=str(error)
     return result
@@ -113,8 +131,8 @@ def assess_refresh(intervals_ms, refresh_hz, vsync_requested, renderer_vsync, st
 
 
 def exposure_plan(requested_ms, timing):
-    frame=timing.get('frame_ms')
-    if timing.get('sync_verified') and frame:
+    frame=timing.get('planning_frame_ms',timing.get('frame_ms'))
+    if timing.get('planning_sync_verified',timing.get('sync_verified')) and frame:
         count=max(1,math.floor(requested_ms/frame+.5))
         return dict(exposure_frames=count,planned_exposure_ms=count*frame)
     return dict(exposure_frames=None,planned_exposure_ms=float(requested_ms))

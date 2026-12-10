@@ -83,7 +83,7 @@ def save_monitor_exposure(path, monitor_id, field, value):
     try:
         data=json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(data,dict):raise ValueError('Invalid player preferences.')
-    except FileNotFoundError:
+    except (FileNotFoundError,ValueError,UnicodeError):
         data={}
     profiles=load_exposure_profiles(path)
     profile=profiles.setdefault(monitor_id,{})

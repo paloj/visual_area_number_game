@@ -16,13 +16,13 @@ body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px
 <p id="details"></p><small class="caption">Peripheral accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers included. Small samples remain uncertain.</small>
 <div id="tools"><label>View <select id="audience"><option value="standard">Standard</option><option value="gamer">Gamer</option><option value="share">Share</option><option value="science">Science</option></select></label><label><input id="shareTools" type="checkbox"> Sharing tools</label><label><input id="autoZoom" type="checkbox"> Auto zoom</label><button id="copy">Copy share URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
 <section id="embed"><h2 id="setup">Share setup</h2><p class="help" id="widgetHelp">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p>
-<div class="setup"><div><label>Format <select id="format"></select></label><label>Refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
+<div class="setup"><div><label>Format <select id="format"></select></label><label>Fallback refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
 <div><label><input id="quiet" type="checkbox"> Hide the “Waiting for game” message in the overlay</label></div><div id="links"></div>
 <p class="note">Widget overlays never show your player name. Copied URLs always use real data, never demo data.</p><button id="copyDemo">Copy positioning URL (demo data)</button> <span id="copiedDemo"></span>
 <p class="note">In OBS: Sources → + → Browser, paste the URL, and set the width and height shown. The source waits for the game and connects by itself, so you can set it up first.</p></div>
 <div><label>Preview <select id="previewWidget"><option value="heatmap">Peripheral heatmap</option><option value="stats">Mini stats</option></select></label><label><input id="demoPreview" type="checkbox" checked> Use demo data</label>
 <div id="previewBox"><iframe id="previewFrame" title="Overlay preview"></iframe></div><p class="note">The checkerboard shows what is transparent.</p></div></div></section>
-<p class="help" id="audienceHint"></p><p class="help" id="liveHelp">Use the share URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers at the refresh interval above (default 1 second). Keep the game open.</p>
+<p class="help" id="audienceHint"></p><p class="help" id="liveHelp">Use the share URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers automatically. The interval above controls fallback polling (default 1 second). Keep the game open.</p>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),current=location.protocol==='file:';let last=null;
@@ -103,9 +103,15 @@ const center=Math.max(2,Math.floor(peripheralN/2));
 return {demo:true,status:'measurement',player:'Demo',mode:'demo',exposure:200,width:1280,height:720,columns,rows,spacing:96,recorded:peripheralN+center,flagged:0,unknown:0,center:{n:center,correct:center-Math.floor(center/20),mean_ms:400},peripheral:{n:peripheralN,correct:peripheralC,mean_ms:430},cells,seconds:null,pauses:null,time_complete:true,saved_at:Date.now()/1000}}
 const statePill={paused:'⏸ PAUSED',complete:'✓ RUN FINISHED',no_peripheral_success:'✓ RUN FINISHED',practice_incomplete:'RUN ENDED'};
 function waitingText(){return last?'':'Waiting for game…'}
-async function refresh(){try{let data;if(demo)data=demoSnapshot();else{const endpoint=current?currentBase+'/snapshot?token='+encodeURIComponent(currentToken):'/snapshot';const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');data=await response.json()}
+let refreshTimer=null,refreshBusy=false,refreshPending=false;
+async function refresh(){if(refreshBusy){refreshPending=true;return}clearTimeout(refreshTimer);refreshBusy=true;try{let data;if(demo)data=demoSnapshot();else{const endpoint=current?currentBase+'/snapshot?token='+encodeURIComponent(currentToken):'/snapshot';const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');data=await response.json()}
 draw(data);$('connection').textContent=(demo?'DEMO DATA':statePill[data.status]||'● LIVE')+' · '+new Date().toLocaleTimeString();document.body.classList.remove('offline');$('waiting').textContent=''}
-catch(e){$('connection').textContent=last?'Disconnected · showing last saved view':'Waiting for the game · reconnecting automatically';document.body.classList.add('offline');$('waiting').textContent=last?'Reconnecting…':'Waiting for game…'}finally{setTimeout(refresh,pollMs)}}
+catch(e){$('connection').textContent=last?'Disconnected · showing last saved view':'Waiting for the game · reconnecting automatically';document.body.classList.add('offline');$('waiting').textContent=last?'Reconnecting…':'Waiting for game…'}finally{refreshBusy=false;refreshTimer=setTimeout(refresh,refreshPending?0:pollMs);refreshPending=false}}
+if(!demo&&typeof EventSource!=='undefined'){
+    const events=new EventSource(current?currentBase+'/events?token='+encodeURIComponent(currentToken):'/events');
+    events.onmessage=()=>refresh();
+    window.addEventListener('pagehide',()=>events.close());
+}
 $('names').onchange=()=>{if(last)draw(last)};
 $('copy').onclick=async()=>{const url=new URL(location.href);url.search='?stream=1'+($('names').checked?'&name=1':'')+($('autoZoom').checked?'&zoom=1':'');try{await navigator.clipboard.writeText(url.href);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url.href}};
 const formats={square:['Square',720,720],horizontal:['Horizontal banner',1280,360],vertical:['Vertical sidebar',360,1280],landscape:['Landscape 16:9',1280,720]};

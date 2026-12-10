@@ -5,7 +5,7 @@ Heuristic thresholds, not a validated visual threshold measurement.
 from game_core import session_problem, stimulus_sizes
 import math
 import random
-from game_core import layout, session_question, save_session
+from game_core import layout, save_session
 from timing import calibration_durations, exposure_plan
 from advanced_settings import DEFAULT_KEY_BINDINGS, key_label
 
@@ -40,12 +40,10 @@ def block_progress(session,block_id):
         pair=attempts[i:i+2]
         for row in pair:
             row.setdefault('calibration_slot',i//2)
-            row['calibration_accepted']=True
-            row.pop('calibration_exclusion',None)
         accepted.extend(pair)
     pending=attempts[-1:] if len(attempts)%2 else []
     if pending:pending[0].setdefault('calibration_slot',len(attempts)//2)
-    return accepted,pending,0
+    return accepted,pending
 
 
 def passed(rows):
@@ -91,7 +89,7 @@ def calibrate(display, session, path):
         stage, duration = state['stage'], state['duration']
         block_id = len(state['blocks'])
         count = 32 if stage == 'confirm' else 16
-        rows,pending,rejected = block_progress(session,block_id)
+        rows,pending = block_progress(session,block_id)
         save_session(path,session)
         display.message([f'Peripheral calibration: {duration:.2f} ms ({stage})',
                          f'Questions alternate center and {state["radius_px"]} pixels away in eight directions.',
@@ -106,7 +104,6 @@ def calibrate(display, session, path):
             slot=pending[0].get('calibration_slot',len(rows)//2) if pending else next(i for i in range(count//2) if i not in used_slots)
             index=slot*2+len(pending)
             practice_index = sum(t['phase']=='practice' for t in session['trials'])
-            a,b = session_question(session, random.Random(), practice_index, 'practice')
             kind = 'center' if index%2 == 0 else 'peripheral'
             angle = directions[(index//2)%8]*math.pi/4
             radius = state['radius_px'] if kind=='peripheral' else 0
@@ -114,13 +111,13 @@ def calibrate(display, session, path):
             target = dict(kind=kind, cell=height//2*columns+columns//2,
                           x=display.width//2+round(radius*math.cos(angle)),
                           y=display.height//2+round(radius*math.sin(angle)),
-                          a=a,b=b,zero_symbol=session.get('zero_symbol','Z'))
+                          zero_symbol=session.get('zero_symbol','Z'))
             target.update(session_problem(session,random.Random(),practice_index,'practice'))
             row = display.trial(target,duration,session['timeout_ms'],'practice',len(session['trials'])+1)
             row['calibration_block'] = block_id
             row['calibration_slot'] = slot
             session['trials'].append(row)
-            rows,pending,rejected=block_progress(session,block_id)
+            rows,pending=block_progress(session,block_id)
             save_session(path,session)
             from timing import check_persistent_timing
             check_persistent_timing(display,session,path)
@@ -128,7 +125,6 @@ def calibrate(display, session, path):
                 return calibrate(display,session,path)
         success = passed(rows)
         state['blocks'].append(dict(stage=stage,exposure_ms=duration,count=count,passed=success,
-            rejected_pairs=rejected,
             center_correct=sum(r['correct'] for r in rows if r['kind']=='center'),
             peripheral_correct=sum(r['correct'] for r in rows if r['kind']=='peripheral')))
         position = durations.index(duration)

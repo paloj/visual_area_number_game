@@ -13,6 +13,30 @@ from live_dashboard import make_server
 
 
 class LiveDashboardRouteTests(unittest.TestCase):
+    def test_saved_events_are_authenticated_and_do_not_block_snapshots(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'run.json'
+            data=dict(trials=[],width=800,height=600)
+            path.write_text(json.dumps(data))
+            server=make_server(path,token='test-token')
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            base=f'http://127.0.0.1:{server.server_port}'
+            try:
+                with self.assertRaises(HTTPError):urlopen(base+'/events',timeout=2)
+                with urlopen(base+'/events?token=test-token',timeout=2) as events:
+                    self.assertEqual(events.headers['Content-Type'],'text/event-stream')
+                    def saved_event():
+                        while True:
+                            line=events.readline()
+                            if line.startswith(b'data:'):return line
+                            if not line:self.fail('Event stream ended')
+                    self.assertEqual(saved_event(),b'data: saved\n')
+                    with urlopen(base+'/snapshot?token=test-token',timeout=2) as response:
+                        self.assertEqual(json.load(response)['recorded'],0)
+                    path.write_text(json.dumps({**data,'status':'paused'}))
+                    self.assertEqual(saved_event(),b'data: saved\n')
+            finally:server.shutdown();server.server_close()
+
     def test_game_results_endpoint_is_authenticated_and_refreshes_svg_metadata(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)/'run.json'

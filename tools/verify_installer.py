@@ -205,7 +205,7 @@ def check_environment(root, report, label):
              if "==" in line}
     report.check({"pygame-ce", "resvg-py"} <= names and "pygame" not in names,
                  f"{label}: pygame-ce and resvg-py installed, no plain pygame")
-    modules = sorted(p.stem for p in root.glob("*.py") if p.stem != "numberadding")
+    modules = sorted(p.stem for p in root.glob("*.py"))
     python_run(root, ["-c", "import importlib; [importlib.import_module(m) for m in "
                       f"{modules!r}]; print('imported', len({modules!r}))"],
                report, f"{label}: every game module imports")

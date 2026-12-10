@@ -16,8 +16,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_installer as builder  # noqa: E402
 import verify_installer as verifier  # noqa: E402
 
-# Legacy prototype with its own dependencies (cv2, numpy); never shipped as a dependency.
-LEGACY_MODULES = {"numberadding"}
 IMPORT_TO_PACKAGE = {"pygame": "pygame-ce", "resvg_py": "resvg-py"}
 
 
@@ -36,7 +34,7 @@ def requirement_names():
 
 def game_modules():
     return [p for p in ROOT.glob("*.py")
-            if not p.name.startswith("test_") and p.stem not in LEGACY_MODULES]
+            if not p.name.startswith("test_")]
 
 
 class DependencyCoverageTests(unittest.TestCase):

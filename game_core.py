@@ -596,13 +596,46 @@ def save_session(path, session):
     replace_file(csv_temp, csv_path)
 
 
-def load_session(path):
-    session = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(session, dict):
-        raise ValueError("Unsupported session format (expected a JSON object)")
-    if session.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError("Unsupported session format (legacy CSV files cannot be resumed)")
+def validate_session_structure(session):
+    """Reject malformed containers and unsafe numbers without rewriting historical saves."""
+    if not isinstance(session,dict):raise ValueError('expected a JSON object')
+    if session.get('schema_version')!=SCHEMA_VERSION:raise ValueError('unsupported schema version')
+    def number(value,name,positive=False,integer=False):
+        try:finite=type(value) in (int,float) and math.isfinite(value)
+        except OverflowError:finite=False
+        if not finite:
+            raise ValueError(f'{name} must be a finite number')
+        if integer and type(value) is not int:raise ValueError(f'{name} must be an integer')
+        if positive and value<=0:raise ValueError(f'{name} must be positive')
+    for key in ('width','height','grid','columns','rows','spacing'):
+        if key in session:number(session[key],key,positive=True,integer=True)
+    for key in ('exposure_ms','timeout_ms','trial_budget'):
+        if session.get(key) is not None:number(session[key],key,positive=True)
+    for key in ('advanced','display_settings','calibration','starting_point'):
+        if key in session and not isinstance(session[key],dict):raise ValueError(f'{key} must be an object')
+    for key in ('trials','schedule'):
+        if key not in session:continue  # Old/minimal records are also used by storage tools.
+        if not isinstance(session[key],list):raise ValueError(f'{key} must be a list')
+        for index,row in enumerate(session[key]):
+            name=f'{key}[{index}]'
+            if not isinstance(row,dict):raise ValueError(f'{name} must be an object')
+            for field in ('x','y','a','b','cell','response_ms','exposure_ms','actual_exposure_ms','planned_exposure_ms'):
+                if row.get(field) is not None:number(row[field],f'{name}.{field}')
+            if 'cell' in row and (type(row['cell']) is not int or row['cell']<0):
+                raise ValueError(f'{name}.cell must be a nonnegative integer')
+            if 'kind' in row and row['kind'] not in ('center','peripheral'):
+                raise ValueError(f'{name}.kind is invalid')
+            if 'correct' in row and type(row['correct']) is not bool:
+                raise ValueError(f'{name}.correct must be true or false')
     return session
+
+
+def load_session(path):
+    path=Path(path)
+    try:
+        return validate_session_structure(json.loads(path.read_text(encoding='utf-8')))
+    except (ValueError,UnicodeError) as error:
+        raise ValueError(f'Invalid session {path.name}: {error}') from error
 
 
 def measured_trials(session):

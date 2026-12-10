@@ -11,10 +11,10 @@ def saved_runs(directory):
             session=load_session(path)
             if not isinstance(session.get('trials'),list) or 'schedule' not in session:
                 continue
-            result.append((path,session))
+            result.append((path.stat().st_mtime,path,session))
         except (ValueError,KeyError,OSError):
             continue
-    return sorted(result,key=lambda item:item[0].stat().st_mtime,reverse=True)
+    return [(path,session) for _,path,session in sorted(result,key=lambda item:item[0],reverse=True)]
 
 
 class PreviousRuns:

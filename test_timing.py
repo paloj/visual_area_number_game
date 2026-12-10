@@ -116,7 +116,7 @@ class TimingTests(unittest.TestCase):
             s=session();s.update(calibration_version=3,display_settings=dict(sync_verified=True,frame_ms=10))
             self.assertTrue(calibrate(BadDisplay(1),s,Path(directory)/'test.json'))
             self.assertEqual(s['exposure_ms'],150)
-            self.assertTrue(all(r['calibration_accepted'] for r in s['trials']))
+            self.assertTrue(all('calibration_accepted' not in r for r in s['trials']))
 
     def test_isolated_flags_retain_answers_and_directions(self):
         class SpikeDisplay(CalibrationDisplay):
@@ -131,12 +131,12 @@ class TimingTests(unittest.TestCase):
             self.assertEqual(s['exposure_ms'],350)
             block=[r for r in s['trials'] if r['calibration_block']==0]
             self.assertEqual(len(block),16)
-            accepted=[r for r in block if r['calibration_accepted']]
+            accepted=block
             self.assertEqual(len(accepted),16)
             self.assertEqual(sum(not r['correct'] for r in accepted),2)
             self.assertEqual(len({(r['x'],r['y']) for r in accepted if r['kind']=='peripheral'}),8)
             self.assertEqual([r['kind'] for r in s['trials']],['center','peripheral']*(len(s['trials'])//2))
-            self.assertEqual(s['calibration']['blocks'][0]['rejected_pairs'],0)
+            self.assertNotIn('rejected_pairs',s['calibration']['blocks'][0])
 
     def test_old_timing_failure_can_resume_and_retain_clean_answers(self):
         from calibration import block_progress
@@ -155,8 +155,8 @@ class TimingTests(unittest.TestCase):
             self.assertEqual(menu.result['resume'],path)
             self.assertTrue(calibrate(CalibrationDisplay(350),s,path))
             self.assertEqual([(r['a'],r['b'],r['correct']) for r in s['trials'][:16]],original)
-            clean,_,bad=block_progress(s,0)
-            self.assertEqual((len(clean),bad),(16,0))
+            clean,_=block_progress(s,0)
+            self.assertEqual(len(clean),16)
             self.assertEqual(len({r['calibration_slot'] for r in clean}),8)
             self.assertEqual(s['exposure_ms'],350)
 
@@ -188,6 +188,35 @@ class TimingTests(unittest.TestCase):
             self.assertEqual(d.timing_history_index,1)
             d.check_timing=lambda:dict(check,refresh_hz=144)
             with self.assertRaises(ValueError):record_display_check(d,s,'unused')
+
+    def test_jitter_does_not_change_plan_or_block_resume(self):
+        original=dict(sync_verified=True,frame_ms=10,refresh_hz=100,monitor_id='A',
+                      monitor_name='same model',window_size=[1920,1080],renderer_vsync=True)
+        d=SimpleNamespace(check_timing=lambda:dict(original))
+        s={}
+        with patch('visual_game.save_session'):
+            record_display_check(d,s,'unused')
+            plan=exposure_plan(175,d.timing)
+            d.check_timing=lambda:dict(original,sync_verified=False,timing_status='unverified')
+            record_display_check(d,s,'unused')
+            self.assertEqual(exposure_plan(175,d.timing),plan)
+            self.assertFalse(s['display_checks'][-1]['sync_verified'])
+            self.assertTrue(s['display_settings']['sync_verified'])
+            for field,value in [('monitor_id','B'),('window_size',[1280,720]),
+                                ('refresh_hz',144),('renderer_vsync',False)]:
+                d.check_timing=lambda:dict(original,**{field:value})
+                with self.assertRaises(ValueError):record_display_check(d,s,'unused')
+
+    def test_new_verification_does_not_switch_software_run_to_frames(self):
+        initial=dict(sync_verified=False,frame_ms=10,refresh_hz=100)
+        s={};d=SimpleNamespace(check_timing=lambda:dict(initial))
+        with patch('visual_game.save_session'):
+            record_display_check(d,s,'unused')
+            d.check_timing=lambda:dict(initial,sync_verified=True)
+            record_display_check(d,s,'unused')
+        self.assertTrue(d.timing['sync_verified'])
+        self.assertIsNone(exposure_plan(175,d.timing)['exposure_frames'])
+        self.assertEqual(exposure_plan(175,d.timing)['planned_exposure_ms'],175)
 
 
 class AdvancedSettingsTests(unittest.TestCase):

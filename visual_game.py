@@ -1,4 +1,4 @@
-"""Run the revised visual-area game. The original numberadding.py is preserved."""
+"""Run the visual-area game on Windows, Linux and macOS."""
 from game_core import session_problem, question_answer, stimulus_sizes
 import argparse
 from itertools import count
@@ -434,18 +434,21 @@ def record_display_check(display,session,path):
     if not hasattr(display,'check_timing'):return  # Lightweight integration-test displays.
     check=display.check_timing()
     original=session.get('display_settings')
-    if original and check.get('sync_verified') and not original.get('sync_verified'):
-        # Keep the timing mode the run started with, so exposures do not change after a resume.
-        check.update(sync_verified=False,timing_status='unverified')
     if original:
         previous=original.get('refresh_hz');current=check.get('refresh_hz')
-        changed=(original.get('sync_verified')!=check.get('sync_verified') or
-                 (previous and current and abs(previous-current)/previous>.01) or
-                 original.get('monitor_name')!=check.get('monitor_name') or
-                 original.get('window_size')!=check.get('window_size'))
+        changed=bool(previous and current and abs(previous-current)/previous>.01)
+        for key in ('monitor_id','monitor_name','window_size','logical_resolution','renderer_vsync'):
+            if original.get(key) is not None and check.get(key) is not None:
+                changed=changed or original[key]!=check[key]
         if changed:
-            raise ValueError('Display timing or monitor changed. Restore the original display setup to continue this run.')
-    else:session['display_settings']=check.copy()
+            raise ValueError('Display setup changed. Restore the original monitor, resolution and refresh rate to continue this run.')
+    else:
+        session['display_settings']=check.copy()
+        original=session['display_settings']
+    # Keep measured verification truthful, separate from the run's fixed presentation plan.
+    check=dict(check,planning_sync_verified=original.get('sync_verified',False),
+               planning_frame_ms=original.get('frame_ms'))
+    display.timing=check
     session.setdefault('display_checks',[]).append(check.copy())
     display.timing_history_index=len(session['display_checks'])-1
     save_session(path,session)
@@ -651,10 +654,7 @@ def _run_once(args):
         def on_pause(open_report=False):
             resume_timer=wall_timer.pause('heatmap' if open_report else 'pause_menu') if wall_timer else False
             pause_session(display,session,path,open_report)
-            # Keep the existing presentation plan after an acknowledged timing warning.
-            # A fresh cadence probe could otherwise reject the very jitter the player accepted.
-            if not session.get('pending_timing_warning'):
-                record_display_check(display,session,path)
+            record_display_check(display,session,path)
             if resume_timer:wall_timer.start()
         display.on_pause=on_pause
         display.wall_text_spacing=session.get('spacing') if session.get('sampling')=='wall_break' else None
@@ -675,7 +675,7 @@ def _run_once(args):
                     session['requested_exposure_ms']=session['exposure_ms']
                     session['exposure_ms']=round(chosen,4)
             plan=exposure_plan(session['exposure_ms'],display.timing)
-            if session['exposure_ms']<150 and not display.timing.get('sync_verified'):
+            if session['exposure_ms']<150 and not display.timing.get('planning_sync_verified',display.timing.get('sync_verified')):
                 raise ValueError('Exposures below 150 ms require stable refresh synchronization. Use a longer exposure or fix display timing.')
             session['exposure_plan']=plan
             save_session(path,session)
