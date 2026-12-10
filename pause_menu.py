@@ -1,5 +1,6 @@
 """Pause controls; raw events keep browser focus changes from closing the game."""
 from datetime import datetime, timezone
+from menu_theme import BG, TEAL, card
 import webbrowser
 from pathlib import Path
 from results_analysis import write_dashboard
@@ -42,13 +43,14 @@ class PauseMenu:
 
     def draw(self):
         d, pg = self.display, self.display.pg
-        d.clear()
+        d.screen.fill(BG)
         s=d.px
         left, top = (d.width-s(760))//2, (d.height-s(590))//2
         def label(text,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(left,y))
         wall=self.session.get('sampling')=='wall_break'
-        label('PAUSED — WALL BREAK / '+self.session.get('wall_difficulty','easy').upper() if wall else 'PAUSED',top)
+        heading='Paused / Wall Break / '+self.session.get('wall_difficulty','easy').title() if wall else 'Paused'
+        d.screen.blit(d.title_font.render(heading,True,TEAL),(left,top))
         if wall:
             from wall_break import board_state
             from game_core import layout
@@ -65,7 +67,7 @@ class PauseMenu:
         for i,(action,title) in enumerate(self.menu_items()):
             box = pg.Rect(left,top+s(125)+i*s(52),s(760),s(44))
             self.buttons[action] = box
-            pg.draw.rect(d.screen,(38,121,111) if action=='resume' else (36,59,83),box,border_radius=s(6))
+            card(d,box,primary=action=='resume')
             d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+s(18),box.y+s(12)))
         label(self.notice,top+s(500),(160,178,200))
         label('No answers or response time are recorded while paused.',top+s(535),(160,178,200))
@@ -283,7 +285,7 @@ class TimingWarningMenu(PauseMenu):
 
     def draw(self):
         d,pg=self.display,self.display.pg
-        d.clear();s=d.px
+        d.screen.fill(BG);s=d.px
         left,top=(d.width-s(760))//2,(d.height-s(590))//2
         w=self.session['pending_timing_warning']
         lines=['PERSISTENT EXPOSURE TIMING DEVIATION',
@@ -298,7 +300,7 @@ class TimingWarningMenu(PauseMenu):
         self.buttons={}
         for i,(action,title) in enumerate(self.menu_items()):
             box=pg.Rect(left,top+s(270+i*52),s(760),s(44));self.buttons[action]=box
-            pg.draw.rect(d.screen,(36,59,83),box,border_radius=s(6))
+            card(d,box)
             d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(left+s(18),box.y+s(12)))
         d.screen.blit(d.small_font.render(self.notice,True,(160,178,200)),(left,top+s(450)))
         pg.display.flip()

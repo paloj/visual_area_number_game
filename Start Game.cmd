@@ -4,5 +4,7 @@ if not exist "%~dp0.venv\Scripts\python.exe" (
     pause
     exit /b 1
 )
-"%~dp0.venv\Scripts\python.exe" "%~dp0visual_game.py"
-if errorlevel 1 pause
+"%~dp0.venv\Scripts\python.exe" "%~dp0visual_game.py" %*
+set "game_status=%errorlevel%"
+if not "%game_status%"=="0" pause
+exit /b %game_status%

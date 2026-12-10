@@ -577,23 +577,41 @@ def replace_file(source, target, attempts=40, delay=0.05):
             time.sleep(delay)
 
 
+_csv_failures=set()
+
+
 def save_session(path, session):
-    """JSON is authoritative; replace atomically before refreshing CSV."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".json.tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
-        json.dump(session, stream, indent=2)
-        stream.flush()
-        os.fsync(stream.fileno())
-    replace_file(temporary, path)
-    csv_path = path.with_suffix(".csv")
-    csv_temp = path.with_suffix(".csv.tmp")
-    with csv_temp.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(reported_trials(session))
-    replace_file(csv_temp, csv_path)
+    """Commit authoritative JSON; a failed derived CSV must not discard progress."""
+    import tempfile
+    from session_lock import acquire_session_path
+    path=Path(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    acquire_session_path(path)
+    def write_atomic(destination,write):
+        temporary=None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',newline='',
+                    dir=destination.parent,prefix=destination.name+'.',suffix='.tmp',delete=False) as stream:
+                temporary=Path(stream.name)
+                write(stream);stream.flush();os.fsync(stream.fileno())
+            replace_file(temporary,destination)
+        finally:
+            if temporary is not None:
+                try:temporary.unlink(missing_ok=True)
+                except OSError:pass
+    write_atomic(path,lambda stream:json.dump(session,stream,indent=2))
+    def write_csv(stream):
+        writer=csv.DictWriter(stream,fieldnames=FIELDS,extrasaction='ignore')
+        writer.writeheader();writer.writerows(reported_trials(session))
+    key=path.resolve()
+    try:write_atomic(path.with_suffix('.csv'),write_csv)
+    except OSError as error:
+        message=f'Progress saved to {path.name}, but CSV export failed: {error}'
+        if key not in _csv_failures:print(message)
+        _csv_failures.add(key)
+        return message
+    _csv_failures.discard(key)
+    return None
 
 
 def validate_session_structure(session):

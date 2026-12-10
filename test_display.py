@@ -679,7 +679,7 @@ class DisplayTests(unittest.TestCase):
             other=StartMenu(self.display,args)
             other.set_display_timing(dict(sync_verified=True,frame_ms=1000/60,monitor_id='monitor-B'))
             self.assertAlmostEqual(float(other.values['exposure']),1000/60*11,places=4)
-            reopened=StartMenu(self.display,args);reopened.draw()
+            reopened=StartMenu(self.display,args);reopened.advanced_open=True;reopened.draw()
             self.assertEqual(reopened.values['exposure'],'225.75')
             reopened.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=reopened.reset_exposure.center))
             self.assertAlmostEqual(float(reopened.values['exposure']),1000/120*22,places=4)
@@ -710,7 +710,7 @@ class DisplayTests(unittest.TestCase):
             save_monitor_exposure(path,'A','manual_ms',250)
             menu.set_display_timing(dict(sync_verified=True,frame_ms=10,monitor_id='A'))
             self.assertEqual(float(menu.values['exposure']),250)
-            menu.draw()
+            menu.advanced_open=True;menu.draw()
             menu.handle(self.display.pg.event.Event(self.display.pg.MOUSEBUTTONDOWN,button=1,
                                                     pos=menu.reset_exposure.center))
             self.assertEqual(float(menu.values['exposure']),210)
@@ -726,11 +726,15 @@ class DisplayTests(unittest.TestCase):
         with patch.object(menu,'open_history') as history:
             menu.handle_landing(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
             history.assert_called_once_with()
-        menu.screen='setup';menu.draw()
+        menu.screen='setup';menu.advanced_open=True;menu.draw()
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RIGHT))
         self.assertEqual(menu.active,'exposure')
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_DOWN))
+        self.assertEqual(menu.active,'questions')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_DOWN))
         self.assertEqual(menu.active,'spacing')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_UP))
+        self.assertEqual(menu.active,'questions')
 
     def test_menu_invalid_values_and_quit(self):
         from start_menu import StartMenu
@@ -743,7 +747,7 @@ class DisplayTests(unittest.TestCase):
         self.assertIsNone(menu.result)
         self.assertIn('even',menu.error)
         menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE))
-        self.assertEqual(menu.screen,'landing')
+        self.assertEqual(menu.screen,'modes')
         self.assertFalse(menu.cancelled)
         menu.screen='setup'
         menu.handle(pg.event.Event(pg.QUIT))
@@ -855,6 +859,7 @@ class DisplayTests(unittest.TestCase):
         menu.draw()
         self.assertEqual(menu.mode,'adaptive')
         self.assertEqual(menu.values,original)
+        menu.screen='modes';menu.draw()
         self.assertEqual(set(menu.mode_buttons),{'adaptive','wall_break','whole_screen'})
         menu.handle(self.display.pg.event.Event(self.display.pg.MOUSEBUTTONDOWN,button=1,
                                                 pos=menu.mode_buttons['whole_screen'].center))
@@ -905,7 +910,7 @@ class DisplayTests(unittest.TestCase):
         from test_wall_break import answer
         pg=self.display.pg;d=self.display
         args=SimpleNamespace(name='player',exposure_ms=250,questions=40,spacing=32,skip_practice=True,timeout=5,sampling='adaptive')
-        menu=StartMenu(d,args);menu.draw()
+        menu=StartMenu(d,args);menu.screen='modes';menu.draw()
         menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.mode_buttons['wall_break'].center))
         self.assertEqual(menu.mode,'wall_break');menu.submit()
         self.assertEqual(menu.result['sampling'],'wall_break')
@@ -966,18 +971,54 @@ class DisplayTests(unittest.TestCase):
         self.assertTrue(result['timing_reliable'])
         self.assertEqual(result['outcome'],'timeout')
 
+    def test_two_step_setup_preserves_settings_and_collapses_advanced(self):
+        from start_menu import StartMenu
+        pg=self.display.pg
+        args=SimpleNamespace(name='Janne',exposure_ms=170,questions=1600,spacing=54,
+                             skip_practice=True,timeout=5,sampling='adaptive')
+        menu=StartMenu(self.display,args)
+        menu.activate_landing('new');menu.draw()
+        self.assertEqual(menu.screen,'modes')
+        self.assertEqual(set(menu.mode_buttons),{'adaptive','wall_break','whole_screen'})
+        self.assertEqual(menu.boxes,{})
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN));menu.draw()
+        self.assertEqual(menu.screen,'setup');self.assertIsNone(menu.result)
+        self.assertEqual(set(menu.boxes),{'name','exposure','questions'})
+        self.assertFalse(menu.advanced_open)
+        menu.values['questions']='800'
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_g,mod=pg.KMOD_CTRL));menu.draw()
+        self.assertIn('spacing',menu.boxes)
+        self.assertIn('pace',menu.controls)
+        menu.values['spacing']='64'
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE));menu.draw()
+        self.assertEqual(menu.screen,'modes')
+        menu.select_mode('wall_break');menu.enter_setup();menu.draw()
+        self.assertNotIn('questions',menu.boxes)
+        self.assertIn('wall_difficulty',menu.controls)
+        menu.select_mode('adaptive');menu.draw()
+        self.assertEqual(menu.values['questions'],'800')
+        self.assertEqual(menu.values['spacing'],'64')
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_g,mod=pg.KMOD_CTRL));menu.draw()
+        self.assertNotIn('spacing',menu.boxes)
+        menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN))
+        self.assertEqual(menu.result['sampling'],'adaptive')
+        self.assertEqual(menu.result['spacing'],64)
+        self.assertEqual(menu.result['exposure_ms'],170)
+
     def test_menu_mode_preference_and_pace(self):
         from start_menu import StartMenu
         pg=self.display.pg
         args=SimpleNamespace(name='player',exposure_ms=350,questions=400,spacing=32,
                              skip_practice=True,timeout=5,sampling='adaptive')
-        menu=StartMenu(self.display,args);menu.draw()
+        menu=StartMenu(self.display,args);menu.advanced_open=True;menu.draw()
         def click(key):
+            menu.screen='modes' if key in ('adaptive','wall_break','whole_screen') else 'setup'
+            menu.draw()
             box=menu.mode_buttons[key] if key in menu.mode_buttons else menu.controls[key]
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=box.center))
         click('pace');self.assertEqual(menu.pace,'fast')
         click('whole_screen');self.assertEqual(menu.mode,'whole_screen')
-        click('pace');self.assertEqual(menu.pace,'fast')
+        menu.screen='setup';menu.draw();self.assertNotIn('pace',menu.controls)
         click('preference');self.assertEqual(menu.preference,'repeats')
         menu.draw();menu.submit()
         self.assertEqual(menu.result['sampling'],'whole_screen')

@@ -178,6 +178,16 @@ class TimingTests(unittest.TestCase):
             self.assertEqual(resumed['trials'],baseline['trials'])
             self.assertEqual(resumed['calibration'],baseline['calibration'])
 
+    def test_pair_progress_preserves_historical_timing_annotations(self):
+        from calibration import block_progress
+        rows=[dict(calibration_block=0,kind=kind,calibration_accepted=False,
+                   calibration_exclusion='timing_fault_in_pair') for kind in ('center','peripheral')]
+        accepted,pending=block_progress(dict(trials=rows),0)
+        self.assertEqual(len(accepted),2)
+        self.assertEqual(pending,[])
+        self.assertTrue(all(r['calibration_accepted'] is False for r in rows))
+        self.assertTrue(all(r['calibration_exclusion']=='timing_fault_in_pair' for r in rows))
+
     def test_resume_checks_display_and_keeps_history(self):
         check=dict(sync_verified=True,refresh_hz=100,monitor_name='test',window_size=[1920,1080])
         d=SimpleNamespace(check_timing=lambda:check)

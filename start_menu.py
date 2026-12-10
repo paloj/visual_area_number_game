@@ -1,24 +1,20 @@
 """Mouse and keyboard setup for a new game; no session is written until Start."""
 import math
+from menu_theme import BG, TEAL, card
 from pathlib import Path
 from app_version import VERSION, BUILD_DATE
 from interface_settings import interface_features
-from game_core import adaptive_layout, question_text, stimulus_sizes
-from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, plan_summary, whole_screen_plan
-from advanced_settings import AdvancedMenu, DEFAULTS, DEFAULT_KEY_BINDINGS
-from wall_break import DIFFICULTIES, rule_summary
+from game_core import adaptive_layout, stimulus_sizes
+from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, whole_screen_plan
+from advanced_settings import DEFAULTS, DEFAULT_KEY_BINDINGS
+from wall_break import DIFFICULTIES
 from player_settings import (load_preferences,save_preferences,load_app_settings,ADVANCED_FIELDS,
                              load_exposure_profiles,save_monitor_exposure)
 from timing import exposure_plan
 from ui_scale import DEFAULT_STIMULUS, screen_key, suggested_stimulus
 
-MODES = {'adaptive':'Expand from center', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
+MODES = {'adaptive':'Visual Area Benchmark', 'whole_screen':'Whole screen', 'refine':'Refine previous map', 'wall_break':'Wall Break'}
 NEW_RUN_MODES = ('adaptive','wall_break','whole_screen')
-MODE_DESCRIPTIONS = {
-    'adaptive': 'Build a map outward from successful regions.',
-    'whole_screen': 'Distribute measurements across the entire screen.',
-    'wall_break': 'Clear a visible board by answering correctly.',
-}
 
 
 def validate_settings(values, skip_practice, timeout_ms, width, height, text_size, adaptive=True):
@@ -46,7 +42,8 @@ class StartMenu:
               ('spacing', 'Distance between neighboring locations (pixels)')]
 
     def visible_fields(self):
-        return [(key,title) for key,title in self.fields if self.mode!='wall_break' or key!='questions']
+        return [(key,title) for key,title in self.fields
+                if (self.mode!='wall_break' or key!='questions') and (key!='spacing' or self.advanced_open)]
 
     def visible_modes(self):
         features=interface_features(self.app_settings)
@@ -94,6 +91,7 @@ class StartMenu:
         self.start = None
         self.quit = None
         self.screen = 'setup'
+        self.advanced_open=False
         self.landing_buttons = {}
         self.suggestion_boxes = {}
         self.landing_actions = ('new','previous','advanced','results','quit')
@@ -136,15 +134,15 @@ class StartMenu:
             font=d.ui_font if small else d.title_font
             d.screen.blit(font.render(text,True,color),(x,y))
 
-        label('VISUAL AREA NUMBER GAME',left,top)
+        label('Visual Area Number Game',left,top,TEAL)
         label('Measure peripheral visual performance with brief arithmetic tasks.',
               left,top+s(48),(160,178,200),True)
-        label('Interface: '+self.app_settings['interface_preset'].title()+'  ·  Change in Customize > Interface',
+        label('Interface: '+self.app_settings['interface_preset'].title()+'  |  Customize to change',
               left,top+s(78),(160,178,200),True)
         self.landing_buttons={}
         items=[
-            ('new','Start a new run','Choose a mode, exposure, and question budget.'),
-            ('previous','Continue a saved run','Resume, extend, or save a starting point.'),
+            ('new','Start a new run','Choose your mode, then set up your run.'),
+            ('previous','Continue previous game','Resume, extend, or save a starting point.'),
             ('advanced','Customize','Change timing, appearance, and physical-display notes.'),
             ('results','Results & analysis' if interface_features(self.app_settings)['analysis'] else 'Results',
              'Review saved results and heatmaps.'),
@@ -154,11 +152,10 @@ class StartMenu:
             y=top+s(112)+index*s(82)
             box=pg.Rect(left,y,width,s(66));self.landing_buttons[key]=box
             primary=index==self.landing_selected
-            pg.draw.rect(d.screen,(38,121,111) if primary else (29,42,60),box,border_radius=s(7))
-            pg.draw.rect(d.screen,(130,220,240) if primary else (66,82,102),box,2,border_radius=s(7))
+            card(d,box,selected=primary)
             label(title,left+s(18),y+s(10))
             label(description,left+s(18),y+s(39),(185,202,216),True)
-        label('Keyboard: Up/Down selects  •  Enter opens  •  P = previous runs  •  Esc = exit',
+        label('Keyboard: Up/Down selects  |  Enter opens  |  P = previous runs  |  Esc = exit',
               left,top+s(540),(160,178,200),True)
         version=d.small_font.render(f'v{VERSION}  |  {BUILD_DATE}',True,(115,133,153))
         d.screen.blit(version,version.get_rect(bottomright=(d.width-s(20),d.height-s(16))))
@@ -186,7 +183,7 @@ class StartMenu:
 
     def activate_landing(self,action):
         if action=='new':
-            self.screen='setup'
+            self.screen='modes'
         elif action=='previous':
             self.open_history()
         elif action=='advanced':
@@ -201,137 +198,32 @@ class StartMenu:
             self.cancelled=True
 
     def draw(self):
-        if self.screen=='landing':
-            return self.draw_landing()
-        d, pg = self.display, self.display.pg
-        s=d.px
-        d.screen.fill((12,18,28))
-        width = min(s(820), d.width-s(40))
-        left = (d.width-width)//2
-        top = max(s(10), (d.height-s(690))//2)
+        if self.screen=='landing':return self.draw_landing()
+        from setup_views import draw_setup
+        draw_setup(self)
 
-        def label(text, x, y, color=(225,232,243)):
-            d.screen.blit(d.ui_font.render(text, True, color), (x,y))
+    def handle_modes(self,event):
+        pg=self.display.pg
+        if event.type==pg.QUIT:self.cancelled=True
+        elif event.type==pg.KEYDOWN:
+            if event.key==pg.K_ESCAPE:self.screen='landing'
+            elif event.key in (pg.K_LEFT,pg.K_RIGHT,pg.K_UP,pg.K_DOWN):
+                modes=self.selectable_modes()
+                if modes:
+                    index=modes.index(self.mode) if self.mode in modes else 0
+                    self.select_mode(modes[(index+(-1 if event.key in (pg.K_LEFT,pg.K_UP) else 1))%len(modes)])
+            elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):self.enter_setup()
+        elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
+            if self.quit.collidepoint(event.pos):self.screen='landing'
+            elif self.start.collidepoint(event.pos):self.enter_setup()
+            else:
+                for mode,box in self.mode_buttons.items():
+                    if box.collidepoint(event.pos):self.select_mode(mode);break
 
-        label('NEW RUN SETUP', left, top)
-        label('1  Choose a mode and strategy', left, top+s(35), (160,178,200))
-        self.controls = {}
-        problem=self.mode_problem(self.mode)
-        preference_enabled=self.mode in ('adaptive','whole_screen')
-        pace_enabled=self.mode=='adaptive'
-        wall=self.mode=='wall_break'
-        self.mode_buttons={}
-        descriptions={'adaptive':('Expand from','successful regions.'),
-                      'wall_break':('Clear a visible','board with answers.'),
-                      'whole_screen':('Measure across','the whole screen.')}
-        button_width=(width-s(20))//3
-        for i,mode in enumerate(NEW_RUN_MODES):
-            x=left+i*(button_width+s(10))
-            box=pg.Rect(x,top+s(60),button_width,s(38));self.mode_buttons[mode]=box
-            enabled=mode in self.visible_modes() and not self.mode_problem(mode)
-            color=(38,121,111) if mode==self.mode else (35,75,100) if enabled else (24,34,47)
-            pg.draw.rect(d.screen,color,box,border_radius=s(7))
-            title=MODES[mode]
-            font=d.ui_font if d.ui_font.size(title)[0]<=box.width-s(12) else d.small_font
-            surface=font.render(title,True,(225,232,243) if enabled else (110,124,140))
-            d.screen.blit(surface,surface.get_rect(center=box.center))
-            for j,line in enumerate(descriptions[mode]):
-                d.screen.blit(d.small_font.render(line,True,(160,178,200)),
-                              (x+s(4),top+s(101)+j*s(17)))
-        for key,text,x,y,w,enabled in [
-            ('wall_difficulty' if wall else 'preference',
-             'Difficulty: '+self.wall_difficulty.title()+'  v' if wall else
-             'Coverage: '+PREFERENCE_LABELS[self.preference]+'  v'
-             if preference_enabled else 'Coverage: selected by mode',left,top+s(143),(width-s(20))//2,preference_enabled or wall),
-            ('pace','Expansion: '+PACE_LABELS[self.pace]+'  v'
-             if pace_enabled else 'Expansion: not applicable',left+(width+s(20))//2,top+s(143),(width-s(20))//2,pace_enabled)
-        ]:
-            box=pg.Rect(x,y,w,s(40)); self.controls[key]=box
-            pg.draw.rect(d.screen,(35,75,100) if enabled else (24,34,47),box,border_radius=s(7))
-            label(text,x+s(12),y+s(10),(225,232,243) if enabled else (110,124,140))
-        if problem:
-            label('Not available on this screen. Try a smaller question size.',left,top+s(184),(255,160,140))
-        else:
-            label(rule_summary(self.wall_difficulty) if wall else MODE_DESCRIPTIONS.get(self.mode,'Build a map between saved measurements.'),
-                  left,top+s(184),(160,210,200))
-        label('2  Choose how exposure is set',left,top+s(211),(160,178,200))
-        self.toggle = pg.Rect(left, top+s(238), width-s(210), s(40))
-        pg.draw.rect(d.screen, (35,75,100), self.toggle, border_radius=s(7))
-        label(('Fixed exposure  [selected]' if self.skip_practice else
-               'Calibrate exposure  [selected — recommended]'),left+s(16),top+s(248))
-        label('Click to switch',left+width-s(330),top+s(248),(160,178,200))
-        self.advanced_button=pg.Rect(left+width-s(195),top+s(238),s(195),s(40))
-        pg.draw.rect(d.screen,(35,75,100),self.advanced_button,border_radius=s(7))
-        label('Customize',self.advanced_button.x+s(12),top+s(248))
-        label('3  Run details',left,top+s(282),(160,178,200))
-        titles=['Player name','Exposure (milliseconds)','Measured questions','Square size (pixels, 16 minimum)' if self.mode=='wall_break' else 'Neighbor spacing (pixels)']
-        self.boxes={}
-        if wall and self.active=='questions':self.active='spacing'
-        for i,(key,title) in enumerate(self.visible_fields()):
-            y = top+s(306)+(i//2)*s(78)
-            x = left+(i%2)*((width+s(20))//2)
-            label(titles[[key for key,_ in self.fields].index(key)], x, y)
-            field_width=(width-s(20))//2
-            box = pg.Rect(x, y+s(27), field_width-s(100) if key=='exposure' else field_width, s(40))
-            self.boxes[key] = box
-            pg.draw.rect(d.screen, (29,42,60), box, border_radius=s(5))
-            pg.draw.rect(d.screen, (90,185,215) if self.active == key else (66,82,102), box, 2, border_radius=s(5))
-            label(self.values[key], x+s(12), y+s(36))
-            if key=='exposure':
-                self.reset_exposure=pg.Rect(x+field_width-s(90),y+s(27),s(90),s(40))
-                pg.draw.rect(d.screen,(35,75,100),self.reset_exposure,border_radius=s(5))
-                label('Default',self.reset_exposure.x+s(8),y+s(36))
-        if wall:
-            try:
-                from stimulus_preview import draw_square_preview
-                draw_square_preview(d,pg.Rect(left+(width+s(20))//2,top+s(382),
-                                              (width-s(20))//2,s(72)),self.advanced,int(self.values['spacing']))
-            except ValueError:pass
-        note = ('Fixed exposure stays unchanged for the entire run.' if self.skip_practice else
-                'Calibration tests center and peripheral performance; the fixed value is unused.')
-        if self.mode=='refine': note='Saved exposure and question settings are preserved.'
-        if not self.monitor_id:note='Display not identified: exposure cannot be remembered for this monitor.'
-        label(note, left, top+s(463), (160,178,200))
-        try:
-            preview=plan_summary(self.mode,d.width,d.height,self.text_size,int(self.values['questions']),self.preference,self.pace)
-        except ValueError:
-            preview=(problem or 'Enter a valid even question budget to preview coverage.','')
-        if wall:
-            preview=(f'{self.wall_difficulty.title()}: '+rule_summary(self.wall_difficulty),
-                     'No question limit. Clear the board to finish; pause and continue anytime.')
-        label('REVIEW',left,top+s(496),(160,178,200))
-        for i,line in enumerate(preview):label(line,left,top+s(524)+i*s(26),(160,210,200))
-        self.suggestion_boxes={}
-        suggestion=self.size_suggestion()
-        if suggestion:
-            font=suggestion['font_size']
-            for i,(key,text,fill) in enumerate((('apply',f'Use {font} px text',(38,121,111)),
-                                                 ('keep',f'Keep {self.advanced["font_size"]} px',(36,59,83)))):
-                box=pg.Rect(left+width-s(330)+i*s(170),top+s(574),s(160),s(36));self.suggestion_boxes[key]=box
-                pg.draw.rect(d.screen,fill,box,border_radius=s(6))
-                label(text,box.x+s(12),box.y+s(8))
-        if self.error:
-            label(self.error, left, top+s(581), (255,160,140))
-        elif suggestion:
-            label(f'Suggested for {d.width}x{d.height}:',left,top+s(581),(160,210,200))
-        else:
-            label('Z means zero. No Z+Z questions; answer with 1-9.',left,top+s(581),(160,178,200))
-        action_width=(width-s(160))//2
-        self.start = pg.Rect(left, top+s(615), action_width, s(48))
-        self.load_point = pg.Rect(left+action_width+s(10),top+s(615),action_width,s(48))
-        self.quit = pg.Rect(left+width-s(130), top+s(615), s(130), s(48))
-        pg.draw.rect(d.screen,(38,121,111),self.start,border_radius=s(7))
-        pg.draw.rect(d.screen,(35,75,100),self.load_point,border_radius=s(7))
-        pg.draw.rect(d.screen,(66,55,65),self.quit,border_radius=s(7))
-        label('Start run',self.start.x+s(18),self.start.y+s(14))
-        load_label='Load starting point'
-        if d.ui_font.size(load_label)[0]>self.load_point.width-s(24):load_label='Load point'
-        label(load_label,self.load_point.x+s(12),self.load_point.y+s(14))
-        label('Back',self.quit.x+s(18),self.quit.y+s(14))
-        self.history = pg.Rect(left,top+s(615),width,0)
-        label('Tab: fields. Enter: start. Ctrl+L: load point. Esc: main menu.',
-              left,top+s(676),(160,178,200))
-        pg.display.flip()
+    def enter_setup(self):
+        self.select_mode(self.mode)
+        if not self.error:
+            self.screen='setup';self.active='name';self.replace=True
 
     def mode_problem(self,mode):
         """Why this screen cannot run the mode with the current question size, or ''."""
@@ -449,12 +341,14 @@ class StartMenu:
         if self.screen=='landing':
             self.handle_landing(event)
             return
+        if self.screen=='modes':
+            self.handle_modes(event);return
         pg = self.display.pg
         if event.type == pg.QUIT:
             self.cancelled=True
         elif event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE:
             if self.screen=='setup':
-                self.screen='landing'
+                self.screen='modes'
             else:
                 self.cancelled=True
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
@@ -462,6 +356,9 @@ class StartMenu:
             if suggestion_answer:
                 self.answer_size_suggestion(suggestion_answer=='apply')
                 self.error=''
+            elif self.advanced_toggle.collidepoint(event.pos):
+                self.advanced_open=not self.advanced_open
+                if self.active=='spacing' and not self.advanced_open:self.active='name'
             elif self.history.collidepoint(event.pos):
                 self.open_history()
             elif self.advanced_button.collidepoint(event.pos):
@@ -490,7 +387,7 @@ class StartMenu:
             elif self.load_point.collidepoint(event.pos):
                 self.open_starting_points()
             elif self.quit.collidepoint(event.pos):
-                self.screen='landing'
+                self.screen='modes'
             else:
                 for key,box in self.boxes.items():
                     if box.collidepoint(event.pos):
@@ -508,12 +405,13 @@ class StartMenu:
                 keys=[key for key,_ in self.visible_fields()]
                 if self.active not in keys:self.active=keys[0]
                 index=keys.index(self.active)
-                if event.key==pg.K_UP: index=(index-2)%len(keys)
-                elif event.key==pg.K_DOWN: index=(index+2)%len(keys)
-                elif event.key==pg.K_LEFT: index=(index-1)%len(keys)
-                else: index=(index+1)%len(keys)
+                direction=-1 if event.key in (pg.K_UP,pg.K_LEFT) else 1
+                index=(index+direction)%len(keys)
                 self.active=keys[index]
                 self.replace=True
+            elif event.key == pg.K_g and getattr(event,'mod',0) & pg.KMOD_CTRL:
+                self.advanced_open=not self.advanced_open
+                if self.active=='spacing' and not self.advanced_open:self.active='name'
             elif event.key == pg.K_p and getattr(event,'mod',0) & pg.KMOD_CTRL:
                 self.skip_practice = not self.skip_practice
             elif event.key == pg.K_u and getattr(event,'mod',0) & pg.KMOD_CTRL:

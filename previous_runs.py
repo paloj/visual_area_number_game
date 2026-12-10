@@ -1,3 +1,4 @@
+from menu_theme import BG, TEAL, card
 """Select a saved run without command-line arguments."""
 from datetime import datetime
 from pathlib import Path
@@ -82,7 +83,7 @@ class PreviousRuns:
         if session.get('sampling')=='wall_break':
             return 'Wall Break / '+session.get('wall_difficulty','easy').title()
         return {'wall_break':'Wall Break','whole_screen':'Whole screen',
-                'adaptive':'Expand from center','uniform':'Uniform grid'}.get(
+                'adaptive':'Visual Area Benchmark','uniform':'Uniform grid'}.get(
                     session.get('sampling'),'Legacy run')
 
     @staticmethod
@@ -118,7 +119,7 @@ class PreviousRuns:
                 session.get('status') not in ('complete','no_peripheral_success','practice_incomplete'))
             return available, '' if available else 'This run has ended.'
         if action=='fill' and session.get('sampling')!='adaptive':
-            return False,'Fill gaps is available only for Expand from center runs.'
+            return False,'Fill gaps is available only for Visual Area Benchmark runs.'
         available=(session.get('sampling') in ('adaptive','whole_screen','wall_break')
                    and bool(measured_trials(session)))
         return available,'' if available else 'This run cannot be extended.'
@@ -153,7 +154,7 @@ class PreviousRuns:
 
     def draw(self):
         d,pg=self.display,self.display.pg
-        d.clear();s=d.px
+        d.screen.fill(BG);s=d.px
         left,top=(d.width-s(820))//2,max(s(10),(d.height-s(680))//2)
         def label(text,x,y,color=(225,232,243),width=None):
             # Fit by rendered pixel width, not character count or filename length.
@@ -162,7 +163,7 @@ class PreviousRuns:
                 while text and d.ui_font.size(text+'...')[0]>width:text=text[:-1]
                 text+='...'
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
-        label('PREVIOUS RUNS',left,top)
+        d.screen.blit(d.title_font.render('Continue previous game',True,TEAL),(left,top))
         label('1. Select a game   2. Choose an action   3. Start',left,top+s(35),(160,178,200))
         offset=(self.selected//6)*6
         self.boxes={}
@@ -170,7 +171,7 @@ class PreviousRuns:
             y=top+s(80)+(index-offset)*s(55)
             box=pg.Rect(left,y,s(820),s(49));self.boxes[index]=box
             selected=self.run_chosen and index==self.selected
-            pg.draw.rect(d.screen,(35,90,105) if selected else (29,42,60),box,border_radius=s(5))
+            card(d,box,selected=selected)
             updated=''
             try:updated=datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M')
             except OSError:pass
@@ -190,8 +191,7 @@ class PreviousRuns:
         for i,(key,title) in enumerate((('continue','Continue'),('extend','Extend'),('fill','Fill gaps'),('save','Save point'))):
             box=pg.Rect(left+i*s(208),top+s(425),s(196),s(44));self.actions[key]=box
             available=self.run_chosen and self.availability(self.runs[self.selected][1],key)[0]
-            color=(38,121,111) if key==self.selected_action else (36,59,83) if available else (33,39,48)
-            pg.draw.rect(d.screen,color,box,border_radius=s(5))
+            card(d,box,selected=key==self.selected_action,enabled=available)
             label(f'{i+1}  {title}',box.x+s(14),box.y+s(12),
                   (225,232,243) if available else (118,127,139),width=box.width-s(28))
         description=(descriptions['continue_' if self.selected_action=='continue' else self.selected_action]
@@ -214,10 +214,10 @@ class PreviousRuns:
                 label(value,x+s(12),box.y+s(10),width=box.width-s(24))
         self.back_box=pg.Rect(left,top+s(600),s(160),s(40))
         self.start_box=pg.Rect(left+s(600),top+s(600),s(220),s(40))
-        pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=s(5))
+        card(d,self.back_box)
         label('Back',self.back_box.x+s(18),self.back_box.y+s(10),width=self.back_box.width-s(36))
         ready=self.can_start()
-        pg.draw.rect(d.screen,(38,121,111) if ready else (33,39,48),self.start_box,border_radius=s(5))
+        card(d,self.start_box,primary=True,enabled=ready)
         label('Save  [Enter]' if self.selected_action=='save' else 'Start  [Enter]',self.start_box.x+s(18),self.start_box.y+s(10),
               (225,232,243) if ready else (118,127,139),width=self.start_box.width-s(36))
         message=self.error or (f'Tab: edit question and name. Enter: save. {len(self.runs)} saved runs.'

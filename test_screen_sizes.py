@@ -53,16 +53,17 @@ class ScreenSizeTests(unittest.TestCase):
                 self.assertEqual(display.ui_font.get_height(),pg.font.Font(None,26).get_height())
                 menu=StartMenu(display,args_for(directory));menu.draw_landing()
                 self.assertEqual(menu.landing_buttons['new'],pg.Rect(*expected))
-            menu.screen='setup';menu.draw()
-            self.assertEqual(menu.start,pg.Rect(870,990,330,48))
-            self.assertEqual(menu.load_point,pg.Rect(1210,990,330,48))
+            menu.screen='setup';menu.advanced_open=True;menu.draw()
+            self.assertTrue(display.screen.get_rect().contains(menu.start))
+            self.assertGreater(menu.start.x,menu.quit.x)
+            self.assertTrue(display.screen.get_rect().contains(menu.load_point))
             self.assertIsNone(menu.size_suggestion())
 
     def test_load_starting_point_button_and_shortcut(self):
         with TemporaryDirectory() as directory:
             display=self.display(1920,1080);pg=display.pg
             menu=StartMenu(display,args_for(directory))
-            menu.screen='setup';menu.draw()
+            menu.screen='setup';menu.advanced_open=True;menu.draw()
             with patch.object(menu,'open_starting_points') as load:
                 menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.load_point.center))
                 menu.handle(pg.event.Event(pg.KEYDOWN,key=pg.K_l,mod=pg.KMOD_CTRL))
@@ -91,7 +92,7 @@ class ScreenSizeTests(unittest.TestCase):
             display=self.display(3840,2160);pg=display.pg
             menu=StartMenu(display,args_for(directory))
             self.assertIsNotNone(menu.size_suggestion())
-            menu.screen='setup';menu.draw()
+            menu.screen='setup';menu.advanced_open=True;menu.draw()
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.suggestion_boxes['apply'].center))
             self.assertEqual({k:menu.advanced[k] for k in ('font_size','calibration_radius_px','fixation_size_px')},
                              dict(font_size=48,calibration_radius_px=144,fixation_size_px=8))
@@ -138,7 +139,7 @@ class ScreenSizeTests(unittest.TestCase):
     def test_keeping_current_sizes_is_remembered_and_changes_nothing(self):
         with TemporaryDirectory() as directory:
             display=self.display(3840,2160);pg=display.pg
-            menu=StartMenu(display,args_for(directory));menu.screen='setup';menu.draw()
+            menu=StartMenu(display,args_for(directory));menu.screen='setup';menu.advanced_open=True;menu.draw()
             menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.suggestion_boxes['keep'].center))
             self.assertEqual(menu.advanced['font_size'],DEFAULTS['font_size'])
             self.assertEqual(menu.values['spacing'],'32')

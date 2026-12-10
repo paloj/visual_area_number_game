@@ -135,9 +135,11 @@ class DisplayMatrixTests(unittest.TestCase):
                     drawn.append((label,rectangles(menu)))
                     self.assertTrue(border_is_clear(display),f'{label} is cut off')
                 start.screen='landing';start.draw();check('landing',start)
+                start.screen='modes';start.draw();check('mode selection',start)
                 start.screen='setup'
                 for mode in NEW_RUN_MODES:
-                    start.mode=mode;start.draw();check('setup '+mode,start)
+                    start.mode=mode;start.advanced_open=False;start.draw();check('setup '+mode,start)
+                    start.advanced_open=True;start.draw();check('advanced setup '+mode,start)
                 advanced=AdvancedMenu(display,DEFAULTS)
                 for tab in ('Interface','Appearance','Questions','Controls','Live'):
                     advanced.select_tab(tab);advanced.draw();check('customize '+tab,advanced)

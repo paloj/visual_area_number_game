@@ -283,7 +283,7 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   visible-board game results, which should not be directly compared with hidden-grid
   test heatmaps. Expansion pace and sampling preference do not affect this mode.
 
-- **Expand from center** (default): successful answers open neighboring positions.
+- **Visual Area Benchmark** (default): successful answers open neighboring positions.
   Choose Slow, Balanced, or Fast expansion. These change how often the game expands,
   fills gaps, or repeats uncertain locations; exposure stays fixed. Slow expansion
   also requires three successes to open neighbors, instead of two.
@@ -915,3 +915,45 @@ The refresh control sets fallback polling (and demo playback). Polling continues
 if event streams are unavailable; streams reconnect automatically after the game
 worker restarts. Multiple widgets can stay connected without blocking snapshots.
 Reload/regenerate older live HTML files to use this behavior.
+
+
+### Concurrent games and save failures
+
+An active game holds an OS-managed writer lock for its run: Windows uses byte-range
+locking and Linux/macOS use advisory file locking. A second game cannot continue
+the same run until the first exits or returns to the menu. Locks release when the
+process exits, including crashes; the remaining `.json.lock` sidecar is harmless
+and must not be deleted while a game is using it. External editors do not participate
+in these locks, so close the run before editing its save manually.
+
+JSON progress is authoritative. Saves use unique temporary files and atomic
+replacement. If only derived CSV export fails, gameplay continues, a console warning
+reports that JSON progress is safe, and the next save retries CSV export. Failure
+to commit JSON still raises an error rather than claiming progress was saved.
+
+
+### Shutdown and launcher errors
+
+Shutdown attempts display and live-worker cleanup even if saving fails. A final
+JSON save failure remains an error; optional heatmap/dashboard export failures are
+reported without preventing resource cleanup. Final reports use the committed save.
+The Windows, Linux and macOS launchers forward command-line arguments and preserve
+the game's exit status. Unix launchers wait for Enter on failure only when attached
+to an interactive terminal.
+
+
+### Two-step new-run setup
+
+Choose **Start a new run**, select one of the three mode cards, then Continue.
+**Visual Area Benchmark** is the main, more controlled measurement mode (existing
+saves retain the internal `adaptive` identifier). **Wall Break** is a game mode:
+visible tiles and feedback guide attention, so its gameplay heatmap should not be
+directly compared with the benchmark. **Whole screen** samples broad coverage.
+
+The second view shows player, exposure/calibration, and question count or Wall Break
+difficulty, with a preview beside the fields. **Advanced settings** starts collapsed;
+expand it for spacing, coverage/expansion strategy, detailed Customize controls,
+starting points, and exposure reset. Changed settings have a visible indicator.
+Back preserves edits. Ctrl+G toggles advanced settings; Ctrl+P toggles fixed exposure
+and calibration. Enter on the mode screen proceeds to setup; Enter in setup starts.
+The main menu's **Continue previous game** opens the saved-run browser.

@@ -38,6 +38,12 @@ def game_modules():
 
 
 class DependencyCoverageTests(unittest.TestCase):
+    def test_installer_excludes_archive_and_keeps_platform_launchers(self):
+        names={p.name for p in builder.project_files()}
+        self.assertNotIn('numberadding.py',names)
+        self.assertNotIn('legacy',names)
+        self.assertTrue({'Start Game.cmd','Start Game.sh','Start Game.command'}<=names)
+
     def test_every_third_party_import_is_a_declared_requirement(self):
         local = {p.stem for p in ROOT.glob("*.py")}
         declared = requirement_names()

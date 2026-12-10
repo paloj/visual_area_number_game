@@ -463,7 +463,54 @@ def run(args):
         args.report=None;args.no_menu=False
 
 
+def finish_run(display,session,path,wall_timer,current_live,already_failing=False):
+    """Release resources even if saving fails; reports use committed results only."""
+    failure=None
+    def attempt(label,action):
+        nonlocal failure
+        try:action()
+        except Exception as error:
+            print(label,error)
+            if failure is None:failure=error
+    if wall_timer:
+        attempt('Could not stop play timer:',wall_timer.stop)
+        if session and path:attempt('Could not save final progress:',lambda:save_session(path,session))
+    if current_live:
+        attempt('Could not stop current live worker:',current_live.terminate)
+        attempt('Could not join current live worker:',lambda:current_live.join(timeout=5))
+        def finish_worker():
+            if current_live.is_alive():
+                current_live.kill();current_live.join(timeout=5)
+        attempt('Could not finish live worker shutdown:',finish_worker)
+    if display:attempt('Could not close display:',display.close)
+    if failure is not None:
+        if not already_failing:raise failure
+        return
+    if already_failing or not session or not path:return
+    try:
+        committed=load_session(path)
+    except (OSError,ValueError) as error:
+        print('Could not read saved results for reports:',error)
+        return
+    print('Session:',Path(path).resolve())
+    try:
+        svg,png=export_heatmaps(path,committed)
+        print('Heatmap:',svg.resolve());print('PNG:',png.resolve())
+    except Exception as error:print('Could not export heatmaps; saved progress remains available:',error)
+    try:
+        from results_analysis import write_dashboard
+        write_dashboard(Path(path).parent,selected_run=path,live_url=getattr(display,'live_dashboard_url',None))
+    except Exception as error:print('Could not refresh results dashboard:',error)
+
+
 def _run_once(args):
+    from session_lock import session_writer_scope,acquire_session_path
+    with session_writer_scope():
+        if args.resume:acquire_session_path(args.resume)
+        return _run_once_locked(args)
+
+
+def _run_once_locked(args):
     refinement=getattr(args,'fill_gaps',None)
     point_path=getattr(args,'starting_point',None)
     if point_path:
@@ -814,25 +861,8 @@ def _run_once(args):
                 session["status"] = "paused"
             save_session(path, session)
     finally:
-        if wall_timer:
-            wall_timer.stop()
-            if session and path:save_session(path,session)
-        if current_live:
-            current_live.terminate()
-            current_live.join(timeout=5)
-        if display:
-            display.close()
-        if session and path and path.exists():
-            print("Session:", path.resolve())
-            svg, png = export_heatmaps(path, session)
-            print("Heatmap:", svg.resolve())
-            print("PNG:", png.resolve())
-            # The dashboard is a static snapshot; refresh it so reopening it shows this run's answers.
-            try:
-                from results_analysis import write_dashboard
-                write_dashboard(path.parent,selected_run=path,live_url=getattr(display,'live_dashboard_url',None))
-            except Exception as error:
-                print("Could not refresh results dashboard:",error)
+        import sys
+        finish_run(display,session,path,wall_timer,current_live,already_failing=sys.exc_info()[0] is not None)
     if return_to_menu:return 'main_menu'
 
 
