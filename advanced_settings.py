@@ -1,4 +1,5 @@
 """Saved stimulus settings and an editable, reversible advanced-settings panel."""
+from menu_theme import BG, TEAL, MUTED, card
 import re
 
 DEFAULTS=dict(calibration_min_ms=150,minimum_frames=2,calibration_radius_px=96,
@@ -13,7 +14,7 @@ FIELDS=[('calibration_min_ms','Calibration floor (ms; below 150 is opt-in)'),
         ('auto_pause_every','Auto pause every N questions (0 = never)'),
         ('font_size','Question font size (pixels)'),
         ('background_hex','Background #RRGGBB'),('text_hex','Question text #RRGGBB'),
-        ('fixation_hex','Fixation cross #RRGGBB'),('fixation_size_px','Fixation cross arm length (pixels)'),
+        ('fixation_hex','Center marker #RRGGBB'),('fixation_size_px','Center marker arm length (pixels)'),
         ('wall_crack_hex','Wall break crack #RRGGBB'),
         ('wall_crack_opacity','Crack opacity % (0 hidden, 100 solid)'),
         ('viewing_distance_cm','Viewing distance (cm, optional)'),
@@ -41,7 +42,7 @@ def validate(values):
         if not re.fullmatch(r'#?[0-9a-fA-F]{6}',color):raise ValueError('Colors need six hex digits, such as #F5F5F5.')
         result[key]='#'+color.lstrip('#').upper()
     if result['background_hex'] in (result['text_hex'],result['fixation_hex']):
-        raise ValueError('Text and fixation colors must differ from the background.')
+        raise ValueError('Text and center marker colors must differ from the background.')
     for key in ('viewing_distance_cm','monitor_width_cm'):
         value=str(result[key]).strip()
         if value:
@@ -94,7 +95,8 @@ def key_label(bindings,action):
 # Re-export app preferences for existing callers; these never enter session settings.
 from interface_settings import (APP_DEFAULTS,LIVE_FEATURE_CHOICES,DETAIL_LEVELS,
     FEATURE_LABELS,INTERFACE_PRESETS,validate_app_settings,interface_features,
-    select_interface_preset,live_features_active,live_features_status)
+    select_interface_preset,live_features_active,live_features_status,
+    EXPERIENCE_PROFILES,QUICK_CONTINUE_CHOICES,select_experience_profile)
 from ui_scale import available_scale_choices
 
 
@@ -107,6 +109,8 @@ class AdvancedMenu:
         self.display=display;self.values={k:str(v) for k,v in {**DEFAULTS,**settings}.items()}
         self.key_bindings=dict(DEFAULT_KEY_BINDINGS if key_bindings is None else key_bindings)
         self.app=validate_app_settings(app_settings)
+        from input_actions import DEFAULT_CONTROLLER_BINDINGS
+        self.controller_bindings=dict(getattr(getattr(display,"inputs",None),"bindings",DEFAULT_CONTROLLER_BINDINGS))
         self.active='font_size';self.replace=True;self.result=None;self.back=False;self.closed=False
         self.error='';self.boxes={};self.tab='Appearance'
 
@@ -129,6 +133,14 @@ class AdvancedMenu:
         if key not in overrides:overrides[key]=True
         elif overrides[key]:overrides[key]=False
         else:del overrides[key]
+
+    def cycle_experience(self):
+        current=self.app['experience_profile']
+        index=EXPERIENCE_PROFILES.index(current) if current in EXPERIENCE_PROFILES else -1
+        self.app=select_experience_profile(self.app,EXPERIENCE_PROFILES[(index+1)%len(EXPERIENCE_PROFILES)])
+
+    def cycle_quick_continue(self):
+        self.app['quick_continue']=QUICK_CONTINUE_CHOICES[(QUICK_CONTINUE_CHOICES.index(self.app['quick_continue'])+1)%len(QUICK_CONTINUE_CHOICES)]
 
     def cycle_app(self,key):
         for name,_,choices,_ in self.app_rows:
@@ -159,18 +171,23 @@ class AdvancedMenu:
         d,pg=self.display,self.display.pg
         s=d.px
         if self.tab not in self.visible_tabs():self.select_tab('Interface')
-        d.screen.fill((12,18,28))
+        d.screen.fill(BG)
         left,top=(d.width-s(900))//2,max(s(8),(d.height-s(620))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
-        label(getattr(self,'title','CUSTOMIZE'),left,top)
-        label(getattr(self,'subtitle','Interface choices change menus only. Test settings stay the same.'),left,top+s(36),(160,178,200))
+        d.screen.blit(d.title_font.render(getattr(self,'title','Customize'),True,TEAL),(left,top))
+        label(getattr(self,'subtitle','Choose a section. Apply saves your changes; Cancel keeps your previous settings.'),left,top+s(36),(160,178,200))
         self.buttons={};self.boxes={}
         tab_width=s(900)//len(self.visible_tabs())
         for i,tab in enumerate(self.visible_tabs()):
             box=pg.Rect(left+i*tab_width,top+s(78),tab_width-s(6),s(42));self.buttons['tab:'+tab]=box
-            pg.draw.rect(d.screen,(38,121,111) if tab==self.tab else (29,42,60),box,border_radius=s(6))
-            label(tab,box.x+s(10),box.y+s(10))
+            card(d,box,selected=tab==self.tab)
+            font=d.ui_font if d.ui_font.size(tab)[0]<=box.width-s(12) else d.small_font
+            title=font.render(tab,True,TEAL if tab==self.tab else MUTED)
+            d.screen.blit(title,title.get_rect(center=box.center))
+        if self.tab=='History':
+            from question_history import draw_history
+            draw_history(self,left,top)
         fields=self.tab_fields[self.tab]
         if not interface_features(self.app)['play']:
             fields=[(k,t) for k,t in fields if not k.startswith('wall_crack')]
@@ -178,48 +195,53 @@ class AdvancedMenu:
         pitch=74 if self.tab=='Wall' else 72 if len(fields)>6 else 85
         for i,(key,title) in enumerate(fields):
             x=left+(i%2)*s(460);y=top+s(155)+(i//2)*s(pitch)
-            label(title,x,y)
+            label(title,x,y,MUTED)
             box=pg.Rect(x,y+s(28),s(440),s(38));self.boxes[key]=box
-            pg.draw.rect(d.screen,(29,42,60),box,border_radius=s(5))
-            pg.draw.rect(d.screen,(90,185,215) if key==self.active else (66,82,102),box,2,border_radius=s(5))
+            card(d,box,selected=key==self.active,enabled=not (key=='font_size' and self.values.get('fit_text_to_square')=='True'))
             disabled=key=='font_size' and self.values.get('fit_text_to_square')=='True'
             label('Auto-fit enabled' if disabled else self.values[key],x+s(10),y+s(36),(110,124,140) if disabled else (225,232,243))
         if self.tab=='Interface':
-            box=pg.Rect(left,top+s(145),s(440),s(42));self.buttons['preset']=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            box=pg.Rect(left,top+s(140),s(440),s(42));self.buttons['experience']=box
+            card(d,box)
+            label('Experience: '+(self.app['experience_profile'].title() or 'Choose')+'   [G]',box.x+s(12),box.y+s(10))
+            box=pg.Rect(left+s(460),top+s(140),s(440),s(42));self.buttons['quick_continue']=box
+            card(d,box)
+            value=self.app['quick_continue']
+            label('Quick continue: '+('Auto (Gamer only)' if value=='auto' else value.title())+'   [C]',box.x+s(12),box.y+s(10))
+            box=pg.Rect(left,top+s(196),s(440),s(42));self.buttons['preset']=box
+            card(d,box)
             label('Preset: '+self.app['interface_preset'].title()+'   [P]',box.x+s(12),box.y+s(10))
-            box=pg.Rect(left+s(460),top+s(145),s(440),s(42));self.buttons['ui_scale']=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            box=pg.Rect(left+s(460),top+s(196),s(440),s(42));self.buttons['ui_scale']=box
+            card(d,box)
             setting=self.app['ui_scale']
             effective=f'{round(d.ui_scale*100)}%'
             label('Menu size: '+(f'Auto ({effective})' if setting=='auto' else effective)+'   [U]',box.x+s(12),box.y+s(10))
-            label('Overrides: Preset / Show / Hide. Keys 1-4 change each group.',left,top+s(205),(160,178,200))
+            label('Experience sets menu and new-run defaults. Overrides: keys 1-4.',left,top+s(255),(160,178,200))
             features=interface_features(self.app)
             for i,(key,title) in enumerate(FEATURE_LABELS.items()):
-                x=left+(i%2)*s(460);y=top+s(245)+(i//2)*s(75)
+                x=left+(i%2)*s(460);y=top+s(290)+(i//2)*s(60)
                 box=pg.Rect(x,y,s(440),s(48));self.buttons['feature:'+key]=box
                 override=self.app['feature_overrides'].get(key)
                 state=('Show' if override else 'Hide') if override is not None else 'Preset'
-                pg.draw.rect(d.screen,(35,75,100) if features[key] else (29,42,60),box,border_radius=s(6))
+                card(d,box,selected=features[key])
                 label(f'{i+1}  {title}: {state}',x+s(12),y+s(8))
-                label('Visible' if features[key] else 'Hidden',x+s(12),y+s(29),(160,178,200))
+                d.screen.blit(d.small_font.render('Visible' if features[key] else 'Hidden',True,MUTED),(x+s(12),y+s(28)))
             for i,(key,title) in enumerate((('all_features','Show all features'),('reset_features','Use preset defaults'))):
                 box=pg.Rect(left+i*s(460),top+s(410),s(440),s(40));self.buttons[key]=box
-                pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6));label(title,box.x+s(12),box.y+s(10))
-            label('Sharing and live updates stay independent in the Live tab.',left,top+s(470),(160,178,200))
-            box=pg.Rect(left,top+s(510),s(900),s(42));self.buttons['show_intro']=box
-            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+                card(d,box);label(title,box.x+s(12),box.y+s(10))
+            box=pg.Rect(left,top+s(455),s(900),s(42));self.buttons['show_intro']=box
+            card(d,box)
             label(('[x] ' if self.app['show_intro'] else '[ ] ')+'Show pre-game instructions (new and continued games)   [I]',box.x+s(12),box.y+s(10))
         if self.tab=='Timing':
             box=pg.Rect(left,top+s(340),s(900),s(42));self.buttons['timing_check']=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            card(d,box)
             label('Timing check: '+self.values['timing_check'].title()+'   [T]',box.x+s(12),box.y+s(10))
             label('Relaxed: flags only clear failures, such as a skipped refresh or an exposure over a frame off.',left,top+s(395))
             label('Strict: also flags unverified refresh sync and any jitter in the refresh cadence.',left,top+s(430))
             label('Flagged trials stay recorded; strict can flag every trial on displays that cannot verify sync.',left,top+s(465),(160,178,200))
         if self.tab=='Pacing':
             box=pg.Rect(left,top+s(255),s(900),s(42));self.buttons['delay_mode']=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
+            card(d,box)
             label('Delay mode: '+self.values['delay_mode'].title()+'   [M]',box.x+s(12),box.y+s(10))
             label('Auto: twice the planned exposure (150 ms -> 300 ms; 250 ms -> 500 ms).',left,top+s(325))
             label('Fixed: use the delay above, from 0 to 5000 ms. Auto ignores this value.',left,top+s(365))
@@ -231,13 +253,18 @@ class AdvancedMenu:
             label('Choose the operations to mix. Every answer is an integer from 1 to 9.',left,top+s(145))
             for i,(op,name) in enumerate(zip('+-*/',('Addition +','Subtraction -','Multiplication ×','Division ÷'))):
                 box=pg.Rect(left,top+s(195)+i*s(55),s(440),s(42));self.buttons['op:'+op]=box
-                pg.draw.rect(d.screen,(38,121,111) if op in self.values['operations'] else (29,42,60),box,border_radius=s(6))
+                card(d,box,selected=op in self.values['operations'])
                 label(('[x] ' if op in self.values['operations'] else '[ ] ')+name,box.x+s(12),box.y+s(10))
             label('Answers are balanced first. Z means zero; Z+Z is never used.',left,top+s(435),(160,178,200))
         if self.tab=='Controls':
             box=pg.Rect(left,top+s(170),s(440),s(48));self.buttons['keys']=box
-            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+            card(d,box)
             label('Edit key mappings... [K]',box.x+s(12),box.y+s(12))
+            box=pg.Rect(left,top+s(240),s(440),s(48));self.buttons['controller']=box
+            card(d,box);label('Controller bindings...',box.x+s(12),box.y+s(12))
+            label('Menus: D-pad / left stick, South confirms, East goes back.',left,top+s(320),MUTED)
+            label('Shoulder buttons change tabs or browse saved-run pages.',left,top+s(355),MUTED)
+            label('Select a field to edit it with the on-screen keyboard.',left,top+s(390),MUTED)
         if self.active not in self.boxes and self.boxes:self.active=next(iter(self.boxes))
         if self.tab=='Appearance':
             try:
@@ -248,7 +275,7 @@ class AdvancedMenu:
             except ValueError:pass
         if self.tab in ('Text','Wall'):
             box=pg.Rect(left,top+s(380 if self.tab=='Wall' else 340),s(440),s(42));self.buttons['fit_text']=box
-            pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+            card(d,box)
             label(('[x] ' if self.values.get('fit_text_to_square')=='True' else '[ ] ')+
                   'Fit text to square (Wall Break)',box.x+s(10),box.y+s(10))
             try:
@@ -261,16 +288,29 @@ class AdvancedMenu:
             label('Let a browser follow your current game, even if it was opened first.',left,top+s(140),(160,178,200))
             for i,(key,title,choices,help_text) in enumerate(self.app_rows):
                 box=pg.Rect(left,top+s(185)+i*s(95),s(440),s(42));self.buttons['app:'+key]=box
-                pg.draw.rect(d.screen,(35,75,100),box,border_radius=s(6))
+                card(d,box)
                 value=self.app[key];shown=('On' if value else 'Off') if isinstance(value,bool) else str(value).title()
                 if key=='detail_level' and value=='research':shown='Technical'
                 label(f'{title}: {shown}   (click or {title[0]} to change)',box.x+s(12),box.y+s(10))
                 label(help_text,left,box.y+s(48),(160,178,200))
-        label(self.error or 'Tab moves between fields. Ctrl+Tab changes section. Enter applies. Esc cancels.',left,top+s(510),(255,160,140) if self.error else (160,178,200))
-        for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
+        label(self.error or getattr(self,'notice','') or 'Tab: next field | Ctrl+Tab / Ctrl+Shift+Tab: sections | Enter: apply | Esc: cancel',left,top+s(510),(255,160,140) if self.error else (160,178,200))
+        for i,(key,title) in enumerate([('apply','Apply'),('defaults','Reset all settings'),('back','Cancel')]):
             box=pg.Rect(left+i*s(305),top+s(550),s(285),s(40));self.buttons[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6));label(title,box.x+s(16),box.y+s(10))
+            card(d,box,primary=key=='apply');label(title,box.x+s(16),box.y+s(10))
         pg.display.flip()
+
+    def reset_all_settings(self):
+        """Stage defaults for every Customize tab; Apply commits, Cancel discards."""
+        self.values={k:str(v) for k,v in {**DEFAULTS,**getattr(self,'extra_defaults',{})}.items()}
+        self.key_bindings=dict(DEFAULT_KEY_BINDINGS)
+        from input_actions import DEFAULT_CONTROLLER_BINDINGS
+        self.controller_bindings=dict(DEFAULT_CONTROLLER_BINDINGS)
+        self.app=validate_app_settings({})
+        self.sync_ui_scale()
+        if self.tab not in self.visible_tabs():self.select_tab(self.visible_tabs()[0])
+        self.replace=True
+        self.error=''
+        self.notice='All settings reset to defaults, including keys. Apply to save; Cancel to discard.'
 
     def toggle_timing_check(self):
         self.values['timing_check']='strict' if self.values['timing_check']=='relaxed' else 'relaxed'
@@ -282,6 +322,9 @@ class AdvancedMenu:
     def handle(self,event):
         pg=self.display.pg
         if event.type==pg.QUIT:self.closed=True;self.back=True
+        elif self.tab=='History' and (event.type==pg.MOUSEWHEEL or (event.type==pg.KEYDOWN and event.key in (pg.K_UP,pg.K_DOWN,pg.K_PAGEUP,pg.K_PAGEDOWN))):
+            delta=-event.y if event.type==pg.MOUSEWHEEL else (-1 if event.key in (pg.K_UP,pg.K_PAGEUP) else 1)
+            self.history_offset=max(0,min(max(0,len(self.history_trials)-8),getattr(self,'history_offset',0)+delta*8))
         elif event.type==pg.MOUSEBUTTONDOWN and event.button==1:
             for key,box in self.boxes.items():
                 if box.collidepoint(event.pos) and not (key=='font_size' and self.values.get('fit_text_to_square')=='True'):self.active=key;self.replace=True
@@ -300,29 +343,31 @@ class AdvancedMenu:
                     elif key=='timing_check':self.toggle_timing_check()
                     elif key=='fit_text':self.values['fit_text_to_square']='False' if self.values.get('fit_text_to_square')=='True' else 'True'
                     elif key=='show_intro':self.app['show_intro']=not self.app['show_intro']
+                    elif key=='experience':self.cycle_experience()
+                    elif key=='quick_continue':self.cycle_quick_continue()
                     elif key=='ui_scale':self.cycle_ui_scale()
                     elif key=='all_features':self.app['feature_overrides']={k:True for k in FEATURE_LABELS}
                     elif key=='reset_features':self.app['feature_overrides']={}
                     elif key=='apply':self.apply()
                     elif key=='back':self.back=True
                     elif key=='keys':self.open_key_mappings()
-                    else:
-                        self.values={k:str(v) for k,v in {**DEFAULTS,**getattr(self,'extra_defaults',{})}.items()}
-                        self.app=validate_app_settings({})
-                        self.sync_ui_scale()
-                        self.error=''
+                    elif key=='controller':self.open_controller_bindings()
+                    elif key=='defaults':self.reset_all_settings()
         elif event.type==pg.KEYDOWN:
             if event.key==pg.K_ESCAPE:self.back=True
             elif event.key in (pg.K_RETURN,pg.K_KP_ENTER):self.apply()
             elif event.key==pg.K_TAB and getattr(event,'mod',0)&pg.KMOD_CTRL:
                 tabs=self.visible_tabs()
-                self.select_tab(tabs[(tabs.index(self.tab)+1)%len(tabs)] if self.tab in tabs else 'Interface')
+                step=-1 if getattr(event,'mod',0)&pg.KMOD_SHIFT else 1
+                self.select_tab(tabs[(tabs.index(self.tab)+step)%len(tabs)] if self.tab in tabs else tabs[0])
             elif event.key==pg.K_k:self.open_key_mappings()
             elif self.tab=='Timing' and event.key==pg.K_t:self.toggle_timing_check()
             elif self.tab=='Pacing' and event.key==pg.K_m:self.values['delay_mode']='auto' if self.values['delay_mode']=='fixed' else 'fixed'
             elif self.tab=='Interface' and event.key==pg.K_p:
                 presets=list(INTERFACE_PRESETS)
                 self.app=select_interface_preset(self.app,presets[(presets.index(self.app['interface_preset'])+1)%len(presets)])
+            elif self.tab=='Interface' and event.key==pg.K_g:self.cycle_experience()
+            elif self.tab=='Interface' and event.key==pg.K_c:self.cycle_quick_continue()
             elif self.tab=='Interface' and event.key==pg.K_i:self.app['show_intro']=not self.app['show_intro']
             elif self.tab=='Interface' and event.key==pg.K_u:self.cycle_ui_scale()
             elif self.tab=='Interface' and pg.K_1<=event.key<=pg.K_4:
@@ -351,6 +396,13 @@ class AdvancedMenu:
                 if char and all(c in allowed for c in char):
                     self.values[self.active]=(('' if self.replace else self.values[self.active])+char)[:12];self.replace=False
 
+    def open_controller_bindings(self):
+        from controller_settings import ControllerBindingsMenu
+        menu=ControllerBindingsMenu(self.display,self.controller_bindings)
+        result=menu.show()
+        if menu.closed:self.closed=True;self.back=True
+        elif result is not None:self.controller_bindings=result;self.error=''
+
     def open_key_mappings(self):
         menu=KeyMappingMenu(self.display,self.key_bindings)
         result=menu.show()
@@ -360,7 +412,7 @@ class AdvancedMenu:
     def show(self):
         while self.result is None and not self.back:
             self.draw()
-            for event in self.display.pg.event.get():self.handle(event)
+            for event in self.display.menu_events(self):self.handle(event)
             self.display.clock.tick(60)
         return self.result
 
@@ -374,11 +426,11 @@ class KeyMappingMenu:
     def draw(self):
         d,pg=self.display,self.display.pg
         s=d.px
-        d.screen.fill((12,18,28))
+        d.screen.fill(BG)
         left,top=(d.width-s(900))//2,max(s(8),(d.height-s(560))//2)
         def label(text,x,y,color=(225,232,243)):
             d.screen.blit(d.ui_font.render(text,True,color),(x,y))
-        label('KEY MAPPINGS',left,top)
+        d.screen.blit(d.title_font.render('Key mappings',True,TEAL),(left,top))
         label('Select a key, then press a letter to assign it. Number row and numpad 0-9 always answer too.',
               left,top+s(35),(160,178,200))
         self.cells={}
@@ -386,14 +438,13 @@ class KeyMappingMenu:
             row,col=(index//3,index%3) if action.startswith('answer_') else (3,0 if action=='pause' else 1)
             x=left+col*s(220);y=top+s(105)+row*s(78)
             box=pg.Rect(x,y,s(200),s(64));self.cells[action]=box
-            pg.draw.rect(d.screen,(29,42,60),box,border_radius=s(5))
-            pg.draw.rect(d.screen,(90,185,215) if action==self.selected else (66,82,102),box,2,border_radius=s(5))
+            card(d,box,selected=action==self.selected)
             label(title,x+s(10),y+s(6),(160,178,200))
             label(self.bindings[action].upper(),x+s(10),y+s(30))
         self.buttons={}
         for i,(key,title) in enumerate([('apply','Apply'),('defaults','Defaults'),('back','Cancel')]):
             box=pg.Rect(left+i*s(305),top+s(425),s(285),s(40));self.buttons[key]=box
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6));label(title,box.x+s(16),box.y+s(12))
+            card(d,box,primary=key=='apply');label(title,box.x+s(16),box.y+s(12))
         label(self.error or 'Defaults restores Z X C A S D Q W E for 1-9, P for pause, and H for heatmap.',
               left,top+s(480),(255,160,140) if self.error else (160,178,200))
         label('Up/Down or Tab selects. Letter keys assign. Enter applies. Esc cancels.',left,top+s(520),(160,178,200))
@@ -433,7 +484,7 @@ class KeyMappingMenu:
     def show(self):
         while self.result is None and not self.back:
             self.draw()
-            for event in self.display.pg.event.get():self.handle(event)
+            for event in self.display.menu_events(self):self.handle(event)
             self.display.clock.tick(60)
         return self.result
 

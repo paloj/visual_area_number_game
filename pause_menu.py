@@ -14,7 +14,8 @@ from interface_settings import validate_app_settings,interface_features,live_fea
 class PauseMenu:
     def __init__(self, display, session, path):
         self.display, self.session, self.path = display, session, path
-        self.notice = 'Your completed answers are saved.'
+        from background_save import check_saves
+        self.notice = check_saves() or (getattr(getattr(display,'inputs',None),'notice','') if display else '') or 'Your completed answers are saved.'
         self.buttons = {}
         self.action = None
         self.app=validate_app_settings(getattr(display,'app_settings',{}))
@@ -32,14 +33,10 @@ class PauseMenu:
             print('Heatmap export error:', error)
 
     def menu_items(self):
-        items=[('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Esc]')]
-        if interface_features(self.app)['analysis']:
-            items.append(('heatmap',f'View heatmap  [{key_label(self.display.key_bindings,"heatmap")}]'))
-        items.append(('analysis','Results & analysis' if interface_features(self.app)['analysis'] else 'Results'))
-        live=getattr(self.display,'live_features_enabled',live_features_active(self.app))
-        if live or self.app['streaming_tools']:
-            items.append(('live','Share / live view' if self.app['streaming_tools'] else 'Live dashboard'))
-        return items+[('debug','Debug / Testing'),('menu','Return to main menu  [M]'),('quit','Save and exit  [Q]')]
+        title='Heatmap dashboard / Live' if interface_features(self.app)['analysis'] else 'Results dashboard / Live'
+        return [('resume',f'Continue  [{key_label(self.display.key_bindings,"pause")} / Space / Enter / Esc]'),
+                ('analysis',f'{title}  [{key_label(self.display.key_bindings,"heatmap")}]'),
+                ('debug','Debug / Testing'),('menu','Return to main menu  [M]'),('quit','Save and exit  [Q]')]
 
     def draw(self):
         d, pg = self.display, self.display.pg
@@ -57,12 +54,12 @@ class PauseMenu:
             cleared,_,_=board_state(self.session)
             attempts=sum(r['kind']=='peripheral' for r in reported_measured_trials(self.session))
             columns,rows=layout(self.session);total=columns*rows-1;score=len(cleared)-1
-            label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} peripheral attempts',top+s(40))
+            label(f'{score}/{total} squares cleared ({score/total:.0%})   |   {attempts} off-center attempts',top+s(40))
         else:
             label(progress_text(self.session)+' — safely saved',top+s(40))
         from wall_timer import play_stats_text
         label(play_stats_text(self.session) if wall else
-              'A pause during a peripheral question counts it as missed.',top+s(77),(160,178,200))
+              'A pause during an off-center question counts it as missed.',top+s(77),(160,178,200))
         self.buttons={}
         for i,(action,title) in enumerate(self.menu_items()):
             box = pg.Rect(left,top+s(125)+i*s(52),s(760),s(44))
@@ -80,10 +77,10 @@ class PauseMenu:
             action = 'quit'
         elif event.type == pg.KEYDOWN:
             bound = self.display.action_for_key(event.key)
-            if event.key in (pg.K_SPACE,pg.K_RETURN,pg.K_ESCAPE) or bound == 'pause':
+            if event.key in (pg.K_SPACE,pg.K_RETURN,pg.K_KP_ENTER,pg.K_ESCAPE) or bound == 'pause':
                 action = 'resume'
             elif bound == 'heatmap':
-                action = 'heatmap'
+                action = 'analysis'
             elif event.key == pg.K_m:
                 action = 'menu'
             elif event.key==pg.K_q:
@@ -123,6 +120,9 @@ class PauseMenu:
             menu.values.update({k:str(v) for k,v in menu.extra_defaults.items()})
             menu.preview_spacing=self.session['spacing']
             menu.subtitle='Apply clears squares inside the radius. Saved as a debug action; answers stay unchanged.'
+        menu.tabs=(*menu.tabs,'History')
+        menu.tab_fields={**menu.tab_fields,'History':[]}
+        menu.history_trials=list(self.session.get('trials',[]))
         menu.select_tab('Wall' if wall else 'Pacing')
         while True:
             try:result=menu.show()
@@ -264,10 +264,10 @@ class PauseMenu:
             # Clear the stimulus before performing any potentially slow export.
             self.draw()
             if open_report:
-                self.generate()
+                self.open_analysis()
             while self.action is None:
                 self.draw()
-                for event in pg.event.get():
+                for event in self.display.menu_events(self):
                     self.handle(event)
                     if self.action is not None:
                         break
@@ -296,7 +296,7 @@ class TimingWarningMenu(PauseMenu):
                'For repeated overruns, consider a longer, whole-frame exposure.',
                'Exposure will only change if you choose and apply a new value.']
         for i,line in enumerate(lines):
-            d.screen.blit(d.ui_font.render(line,True,(225,232,243)),(left,top+s(i*34)))
+            d.screen.blit(d.ui_font.render(line,True,TEAL if i==0 else (160,178,200)),(left,top+s(i*34)))
         self.buttons={}
         for i,(action,title) in enumerate(self.menu_items()):
             box=pg.Rect(left,top+s(270+i*52),s(760),s(44));self.buttons[action]=box

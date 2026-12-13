@@ -3,7 +3,8 @@ import math
 from menu_theme import BG, TEAL, card
 from pathlib import Path
 from app_version import VERSION, BUILD_DATE
-from interface_settings import interface_features
+from interface_settings import (interface_features,select_experience_profile,
+                                starting_mode,quick_continue_visible)
 from game_core import adaptive_layout, stimulus_sizes
 from sampling_modes import PREFERENCE_LABELS, PACE_LABELS, whole_screen_plan
 from advanced_settings import DEFAULTS, DEFAULT_KEY_BINDINGS
@@ -73,6 +74,8 @@ class StartMenu:
         for key in ADVANCED_FIELDS:
             if key in remembered:self.advanced[key]=remembered[key]
         self.mode = getattr(args,'sampling','adaptive')
+        if self.app_settings['experience_profile'] and not self.explicit_sampling():
+            self.mode=starting_mode(self.app_settings)
         if self.mode == 'uniform': self.mode = 'whole_screen'
         self.preference = getattr(args,'sampling_preference','balanced')
         self.pace = getattr(args,'expansion_pace','balanced')
@@ -94,12 +97,61 @@ class StartMenu:
         self.advanced_open=False
         self.landing_buttons = {}
         self.suggestion_boxes = {}
-        self.landing_actions = ('new','previous','advanced','results','quit')
+        self.landing_actions = ('new','previous','advanced','results','help','quit')
         self.landing_selected = 0
+        self.continue_run=None
+        self.landing_notice=''
+        self.refresh_continue_run()
         self.set_display_timing(getattr(display,'timing',{}))
         if self.mode in NEW_RUN_MODES and self.mode_problem(self.mode):
             # Start on a mode this screen can run instead of one that would fail at Start.
             self.mode = next((mode for mode in NEW_RUN_MODES if not self.mode_problem(mode)),self.mode)
+
+    def explicit_sampling(self):
+        return getattr(self.args,'sampling_explicit',False) and not getattr(self.args,'_menu_used',False)
+
+    def choose_experience(self):
+        from experience_menu import ExperienceMenu
+        chooser=ExperienceMenu(self.display)
+        while True:
+            profile=chooser.show()
+            if profile is None:
+                self.cancelled=True
+                return False
+            app=select_experience_profile(self.app_settings,profile)
+            try:save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,app)
+            except OSError:
+                chooser.error='Could not save your choice. Check the saves folder and try again.'
+                chooser.result=None
+                continue
+            self.app_settings=app
+            self.display.app_settings=app
+            if not self.explicit_sampling():self.mode=starting_mode(app)
+            self.refresh_continue_run()
+            return True
+
+    def refresh_continue_run(self):
+        from previous_runs import latest_continuable_run
+        self.continue_run=None
+        if quick_continue_visible(self.app_settings):
+            try:self.continue_run=latest_continuable_run(getattr(self.args,'output',Path(__file__).parent/'saves'))
+            except OSError:
+                self.landing_notice='Could not read saved runs. Check access to the saves folder.'
+
+    def continue_previous_run(self):
+        """Recheck the displayed file; never silently resume a different run."""
+        if not self.continue_run or not quick_continue_visible(self.app_settings):return
+        from previous_runs import PreviousRuns
+        from game_core import load_session
+        path,_=self.continue_run
+        try:
+            available,reason=PreviousRuns.availability(load_session(path),'continue')
+            if not available:raise ValueError(reason)
+        except (OSError,ValueError,KeyError,TypeError,IndexError,OverflowError):
+            self.continue_run=None
+            self.landing_notice='That run is no longer available. Open Saved runs to choose another.'
+            return
+        self.result=dict(resume=path,extend=0,fill_gaps=None)
 
     @staticmethod
     def exposure_text(value):
@@ -132,31 +184,45 @@ class StartMenu:
 
         def label(text,x,y,color=(225,232,243),small=False):
             font=d.ui_font if small else d.title_font
+            if font.size(text)[0]>width-s(36):
+                while text and font.size(text+'...')[0]>width-s(36):text=text[:-1]
+                text+='...'
             d.screen.blit(font.render(text,True,color),(x,y))
 
         label('Visual Area Number Game',left,top,TEAL)
-        label('Measure peripheral visual performance with brief arithmetic tasks.',
+        label('Map your performance across the screen with brief arithmetic tasks.',
               left,top+s(48),(160,178,200),True)
-        label('Interface: '+self.app_settings['interface_preset'].title()+'  |  Customize to change',
+        experience=self.app_settings['experience_profile']
+        label(('Experience: '+experience.title() if experience else 'Interface: '+self.app_settings['interface_preset'].title())+'  |  Customize to change',
               left,top+s(78),(160,178,200),True)
         self.landing_buttons={}
         items=[
             ('new','Start a new run','Choose your mode, then set up your run.'),
-            ('previous','Continue previous game','Resume, extend, or save a starting point.'),
+            ('previous','Saved runs','Browse, resume, extend, or save a starting point.'),
             ('advanced','Customize','Change timing, appearance, and physical-display notes.'),
             ('results','Results & analysis' if interface_features(self.app_settings)['analysis'] else 'Results',
              'Review saved results and heatmaps.'),
+            ('help','Help','Learn how to play and interpret your results.'),
             ('quit','Exit','Close the application.'),
         ]
+        if self.continue_run and quick_continue_visible(self.app_settings):
+            from previous_runs import PreviousRuns
+            from game_core import progress_text
+            _,session=self.continue_run
+            detail=f'{session.get("player","player")} | {PreviousRuns.mode_name(session)} | {progress_text(session)}'
+            items.insert(0,('continue','Continue previous run',detail))
+        self.landing_actions=tuple(key for key,_,_ in items)
+        self.landing_selected=min(self.landing_selected,len(items)-1)
+        compact=len(items)>6
         for index,(key,title,description) in enumerate(items):
-            y=top+s(112)+index*s(82)
-            box=pg.Rect(left,y,width,s(66));self.landing_buttons[key]=box
+            y=top+s(112)+index*s(64 if compact else 74)
+            box=pg.Rect(left,y,width,s(58 if compact else 66));self.landing_buttons[key]=box
             primary=index==self.landing_selected
             card(d,box,selected=primary)
-            label(title,left+s(18),y+s(10))
-            label(description,left+s(18),y+s(39),(185,202,216),True)
-        label('Keyboard: Up/Down selects  |  Enter opens  |  P = previous runs  |  Esc = exit',
-              left,top+s(540),(160,178,200),True)
+            label(title,left+s(18),y+s(8 if compact else 10))
+            label(description,left+s(18),y+s(34 if compact else 39),(185,202,216),True)
+        label(self.landing_notice or 'Up/Down: select | Enter: open | P: saved runs | Esc: exit',
+              left,top+s(578),(160,178,200),True)
         version=d.small_font.render(f'v{VERSION}  |  {BUILD_DATE}',True,(115,133,153))
         d.screen.blit(version,version.get_rect(bottomright=(d.width-s(20),d.height-s(16))))
         pg.display.flip()
@@ -180,14 +246,22 @@ class StartMenu:
             elif event.key==pg.K_n:self.activate_landing('new')
             elif event.key==pg.K_p:self.activate_landing('previous')
             elif event.key==pg.K_s:self.activate_landing('advanced')
+            elif event.key==pg.K_F1:self.activate_landing('help')
 
     def activate_landing(self,action):
         if action=='new':
+            if self.app_settings['experience_profile'] and not self.explicit_sampling():
+                self.mode=starting_mode(self.app_settings)
             self.screen='modes'
+        elif action=='continue':
+            self.continue_previous_run()
         elif action=='previous':
             self.open_history()
         elif action=='advanced':
             self.open_advanced()
+        elif action=='help':
+            from help_menu import HelpMenu
+            if HelpMenu(self.display).show():self.cancelled=True
         elif action=='results':
             from results_analysis import write_dashboard
             import webbrowser
@@ -304,6 +378,7 @@ class StartMenu:
         if extra is not None:history.extra=str(extra)
         self.result=history.show()
         self.cancelled=history.closed
+        self.refresh_continue_run()
 
     def open_starting_points(self):
         from starting_points import StartingPointMenu
@@ -327,7 +402,8 @@ class StartMenu:
             self.app_settings=menu.app
             self.display.app_settings=self.app_settings
             self.display.key_bindings=self.key_bindings
-            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings)
+            if hasattr(self.display,'inputs'):self.display.inputs.bindings=dict(menu.controller_bindings)
+            save_preferences(self.preferences_path,self.values['name'],self.advanced,self.key_bindings,self.app_settings,controller_bindings=menu.controller_bindings)
             from advanced_settings import live_features_active
             if not live_features_active(self.app_settings):
                 from live_dashboard import stop_live_dashboards
@@ -336,6 +412,7 @@ class StartMenu:
             self.display.configure(result)
             sizes=stimulus_sizes(self.display.font,self.advanced)
             self.text_size=max(w for w,h in sizes),max(h for w,h in sizes)
+            self.refresh_continue_run()
 
     def handle(self,event):
         if self.screen=='landing':
@@ -441,9 +518,11 @@ class StartMenu:
         try:
             self.screen='landing'
             while not self.cancelled and self.result is None:
+                if not self.app_settings['experience_profile'] and not self.choose_experience():break
                 self.draw()
-                for event in pg.event.get():
+                for event in self.display.menu_events(self):
                     self.handle(event)
+                    if self.cancelled or self.result is not None:break
                 self.display.clock.tick(60)
             return self.result
         finally:

@@ -1,4 +1,4 @@
-"""Presentation preferences only; never part of a test definition or trial record."""
+"""Menu and new-run starting preferences; never part of a saved test or trial record."""
 from ui_scale import UI_SCALE_CHOICES
 
 FEATURE_LABELS=dict(play='Play modes',measurement='Measurement modes',
@@ -10,8 +10,11 @@ INTERFACE_PRESETS={
 }
 PRESET_DETAILS=dict(standard='detailed',play='simple',research='research')
 APP_DEFAULTS=dict(interface_preset='standard',feature_overrides={},
-                  live_features='auto',streaming_tools=False,detail_level='detailed',
-                  ui_scale='auto',size_suggestion_seen='',show_intro=True)
+                  live_features='auto',streaming_tools=True,detail_level='detailed',
+                  ui_scale='auto',size_suggestion_seen='',show_intro=True,
+                  experience_profile='',quick_continue='auto')
+EXPERIENCE_PROFILES=('gamer','research')
+QUICK_CONTINUE_CHOICES=('auto','on','off')
 LIVE_FEATURE_CHOICES=('auto','on','off')
 DETAIL_LEVELS=('simple','detailed','research')
 
@@ -21,7 +24,9 @@ def validate_app_settings(values):
     result={**APP_DEFAULTS,'feature_overrides':{}}
     for key,choices in (('interface_preset',tuple(INTERFACE_PRESETS)),
                         ('live_features',LIVE_FEATURE_CHOICES),('detail_level',DETAIL_LEVELS),
-                        ('ui_scale',UI_SCALE_CHOICES)):
+                        ('ui_scale',UI_SCALE_CHOICES),
+                        ('experience_profile',('',*EXPERIENCE_PROFILES)),
+                        ('quick_continue',QUICK_CONTINUE_CHOICES)):
         if values.get(key) in choices:result[key]=values[key]
     # Screen size the stimulus-size suggestion was last answered for, such as "3840x2160".
     seen=values.get('size_suggestion_seen')
@@ -45,6 +50,22 @@ def select_interface_preset(app,preset):
     if preset not in INTERFACE_PRESETS:raise ValueError('Unknown interface preset')
     return {**validate_app_settings(app),'interface_preset':preset,'feature_overrides':{},
             'detail_level':PRESET_DETAILS[preset]}
+
+
+def select_experience_profile(app,profile):
+    """Set menu defaults; callers apply the starting mode only to new-run setup."""
+    if profile not in EXPERIENCE_PROFILES:raise ValueError('Unknown experience profile')
+    return {**select_interface_preset(app,'play' if profile=='gamer' else 'research'),
+            'experience_profile':profile}
+
+
+def starting_mode(app):
+    return 'wall_break' if validate_app_settings(app)['experience_profile']=='gamer' else 'adaptive'
+
+
+def quick_continue_visible(app):
+    app=validate_app_settings(app)
+    return app['quick_continue']=='on' or (app['quick_continue']=='auto' and app['experience_profile']=='gamer')
 
 
 def live_features_active(app):

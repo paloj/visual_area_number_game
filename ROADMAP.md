@@ -1,10 +1,10 @@
 # Development roadmap
 
-Updated: 2026-12-06
+Updated: 2026-12-12
 
 ## Product direction
 
-Build an appealing peripheral-performance test and game for FPS and RTS players.
+Build an appealing visual-area performance test and game for FPS and RTS players.
 Help players explore their performance across the screen, compare monitors and
 viewing distances, identify consistently difficult regions, and track practice.
 The heatmap should be the product's signature result: interesting to explore,
@@ -54,6 +54,8 @@ measurement experience before it has been tested with players.
   priority for available, untried squares near the center.
 - Start and advanced menus, pause, saved runs, continuation, extension, and gap filling.
 - Heatmap generation, raw results, display metadata, and software timing checks.
+- A separate Help section for task mechanics, free eye movement, and interpreting
+  results; routine screens stay focused on the task.
 - Viewing distance and screen width saved as notes; they do not yet control
   stimulus geometry.
 
@@ -65,7 +67,10 @@ measurement experience before it has been tested with players.
 - Describe results as performance on the tested task. Arithmetic includes
   recognition and calculation; it does not isolate vision or establish FPS/RTS skill.
 - Treat weak regions as task-specific findings, not diagnoses of visual blind spots.
-- Central questions encourage fixation but do not prove where the player looked.
+- Eye movement is free. Alternating central questions return the task to the center;
+  the marker is a reference point, not a fixation requirement or measured gaze.
+- Keep routine screens focused on the task. Put eye-movement explanations and
+  interpretation limits in the dedicated Help section.
 - Preserve raw trials, test versions, and setup information so results remain
   interpretable after software changes.
 - Keep the app useful offline. Sharing and future uploads should be deliberate.
@@ -150,7 +155,7 @@ what changed, what was measured reliably, and which regions need more evidence.
 ## Phase 3 — Presentation and enjoyable practice
 
 - [ ] Organize the main experience around **Test**, **Play**, and **Compare**.
-- [ ] Add concise onboarding explaining fixation, exposure, input, and interpretation.
+- [ ] Add concise onboarding explaining exposure, input, and where to find Help.
 - [ ] Make heatmaps interactive, with cell details and clear uncertainty legends.
 - [ ] Add shareable result cards containing the test identifier, exposure, coverage,
   setup context, and quality summary.
@@ -214,13 +219,33 @@ validation; a working voice-control demo does not establish keypad equivalence.
 - [ ] Give every task its own version, calibration, question balancing, and scoring.
 - [ ] Keep results from different tasks distinct rather than combining them into
   an unsupported universal “gamer ability” score.
-- [ ] Explore fixation checks and optional eye-tracking support; clearly separate
-  verified fixation from sessions without gaze measurements.
+- [ ] Explore optional eye-tracking support; distinguish measured gaze data from
+  task results without tracking, without implying that free eye movement is an error.
 - [ ] Measure practice effects within the app. Evaluate transfer to external game
   performance before claiming that training improves FPS or RTS skill.
 
 **Completion check:** new tasks provide repeatable, interpretable information beyond
 the addition task and are understandable to the intended audience.
+
+### Moving-anchor mode (future experiment)
+
+The current task keeps its alternating reference question at the fixed screen
+center. Moving-anchor behavior is not implemented; it would be a separate,
+opt-in protocol alongside the fixed-center default.
+
+- [ ] Prototype a separate mode where the reference/anchor moves by configured
+  pixel offsets or a repeatable pattern, with other questions placed relative to it.
+- [ ] Define when the anchor changes, screen-edge behavior, and whether offsets
+  follow a seeded random sequence or a predefined path.
+- [ ] Keep eye movement free. An anchor is a task reference, not a measured eye position.
+- [ ] Save each question's absolute screen coordinates and the applicable anchor
+  coordinates, plus anchor policy, seed, timing, and protocol version.
+- [ ] Offer both screen-coordinate maps and maps of distance/direction relative
+  to the anchor; make their different meanings explicit in Help.
+- [ ] Keep fixed-center and moving-anchor results distinct in comparisons and
+  combined maps unless their protocols are explicitly compatible.
+- [ ] Validate placement, resume, replay, and map interpretation on Windows,
+  Linux, and macOS across screen sizes before enabling it in normal setup.
 
 ## Phase 5 — Release readiness and possible port
 

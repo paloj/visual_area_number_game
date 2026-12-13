@@ -72,7 +72,8 @@ accuracy estimate for that location.
 
 - Performance in this app is task-specific; improved results do not by themselves
   establish improved FPS or RTS performance.
-- A central question encourages fixation but does not verify gaze direction.
+- Eye movement is free. Central questions return the task to the center but do
+  not require fixation or verify gaze direction. Explain this in Help.
 - A weak region is not a diagnosis of a visual blind spot.
 - Software frame timing does not prove the physical light output of a monitor.
 - Same settings, same seed, same spatial schedule, and equivalent physical exposure

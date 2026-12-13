@@ -91,12 +91,11 @@ def calibrate(display, session, path):
         count = 32 if stage == 'confirm' else 16
         rows,pending = block_progress(session,block_id)
         save_session(path,session)
-        display.message([f'Peripheral calibration: {duration:.2f} ms ({stage})',
+        display.message([f'Exposure calibration: {duration:.2f} ms ({stage})',
                          f'Questions alternate center and {state["radius_px"]} pixels away in eight directions.',
-                         'Keep looking at the center. Do not follow the flashes with your eyes.',
                          'Answer with 1-9; Space means you could not tell.',
                          f"Esc saves calibration and returns to the main menu. {key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} opens the pause menu.",
-                         f'{count-len(rows)-len(pending)} questions remaining in this block. Press Space to begin.'])
+                         f'{count-len(rows)-len(pending)} questions remaining in this block. Press Space or Enter to begin.'])
         directions = list(range(8))
         random.Random(f'{session["seed"]}:calibration:{block_id}').shuffle(directions)
         while len(rows) < count:
@@ -167,9 +166,9 @@ def calibrate(display, session, path):
         session['status']='practice_incomplete'
         save_session(path,session)
         display.message(['Calibration stopped because presentation timing became unstable.' if state.get('failure_reason') else
-                         'Peripheral calibration did not reach the required accuracy at the longest duration.',
+                         'Exposure calibration did not reach the required accuracy at the longest duration.',
                          'No measured test has started. Calibration answers have been saved.',
-                         'You can start a new run with a manually chosen exposure. Space to exit.'])
+                         'You can start a new run with a manually chosen exposure. Space or Enter to exit.'])
         return False
     if state['stage']=='offer_fine':
         timing=session.get('display_settings',{})
@@ -191,5 +190,5 @@ def calibrate(display, session, path):
                      'This duration will stay fixed throughout your test.',
                      ('Saved as the fixed-exposure default for this monitor.' if remembered else
                       'Monitor could not be identified; this exposure cannot be saved as a default.'),
-                     'Calibration answers are excluded from the heatmap. Press Space to continue.'])
+                     'Calibration answers are excluded from the heatmap. Press Space or Enter to continue.'])
     return True

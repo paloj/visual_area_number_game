@@ -231,6 +231,60 @@ class WallBreakTests(unittest.TestCase):
             self.assertEqual(len(extended['trials']),32)
             self.assertIsNone(extended['trial_budget'])
 
+    def test_answer_board_is_presented_before_saving(self):
+        from visual_game import run
+        from test_continuation import FakeDisplay
+        from game_core import QuitGame
+        events=[]
+        class StopDisplay(FakeDisplay):
+            def __init__(self,*args):
+                self.pg=SimpleNamespace(display=SimpleNamespace(flip=lambda:events.append('flip')))
+            def trial(self,*args):
+                if args[-1]>2:raise QuitGame
+                events.append('answer')
+                return super().trial(*args)
+            def trial_background(self,phase):pass
+            def fixation(self):pass
+        def save(path,session):
+            if session['trials']:events.append('save')
+            return save_session(path,session)
+        with TemporaryDirectory() as directory,patch('visual_game.Display',StopDisplay), \
+             patch('background_save.enqueue_session',side_effect=save),patch('builtins.print'), \
+             patch('advanced_settings.live_features_active',return_value=False):
+            args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Wall',timeout=5,
+                 output=directory,sampling='wall_break',wall_difficulty='medium',spacing=32,questions=16,
+                 skip_practice=True,exposure_ms=250,no_menu=True)
+            run(args)
+        for index,event in enumerate(events):
+            if event=='answer':self.assertEqual(events[index:index+3],['answer','flip','save'])
+
+    def test_timeout_feedback_finishes_before_save_starts(self):
+        from visual_game import run
+        from test_continuation import FakeDisplay
+        from game_core import QuitGame
+        events=[]
+        class TimeoutDisplay(FakeDisplay):
+            def trial(self,*args):
+                if args[-1]>2:raise QuitGame
+                row=super().trial(*args)
+                row.update(outcome='timeout',response=None,correct=False)
+                events.append('timeout')
+                return row
+            def wall_feedback(self,row):events.append('feedback')
+        def save(path,s):
+            if s['trials']:events.append('save')
+            return save_session(path,s)
+        with TemporaryDirectory() as directory,patch('visual_game.Display',TimeoutDisplay), \
+             patch('background_save.enqueue_session',side_effect=save),patch('builtins.print'), \
+             patch('advanced_settings.live_features_active',return_value=False):
+            args=SimpleNamespace(resume=None,windowed=True,seed=42,repeats=10,grid=9,name='Wall',timeout=5,
+                 output=directory,sampling='wall_break',wall_difficulty='medium',spacing=32,questions=16,
+                 skip_practice=True,exposure_ms=250,no_menu=True)
+            run(args)
+        self.assertEqual(events.count('timeout'),2)
+        for index,event in enumerate(events):
+            if event=='timeout':self.assertEqual(events[index:index+3],['timeout','feedback','save'])
+
     def test_side_selection_is_balanced_despite_unequal_frontier_sizes(self):
         s=session();columns=s['columns'];middle=s['rows']//2*columns+columns//2
         for sparse_side in (-1,1):

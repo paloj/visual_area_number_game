@@ -8,19 +8,34 @@ body:not(.tools) #embed{display:none}.setup{display:grid;grid-template-columns:m
 html.widget,html.widget body{background:transparent}body.widget{padding:0;overflow:hidden}body.widget header,body.widget #tools,body.widget .help,body.widget #details,body.widget .caption,body.widget #embed,body.widget #topnav{display:none}body.widget canvas{max-height:none;border-radius:0;background:transparent}body.widget.offline{opacity:.55}
 body.heatmap #cards{display:none}body.heatmap canvas{width:100vw;height:100vh;object-fit:contain}
 body.stats canvas{display:none}body.stats #cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;height:100vh;margin:0;align-content:center;padding:12px;box-sizing:border-box}body.stats .card{min-width:0;background:rgba(27,44,64,.92)}body.stats .card strong{font-size:clamp(20px,5vh,44px)}
+#keypad{display:none;--highlight:#41D2BE;--highlight-ink:#0c121c}body.keypad canvas,body.keypad #cards{display:none}body.keypad #keypad{display:flex;align-items:center;justify-content:center;width:100vw;height:100vh}
+#keypadKeys{display:grid;grid-template-columns:repeat(var(--columns),var(--unit));grid-auto-rows:var(--unit);gap:var(--gap);font:600 calc(var(--unit)*.44)/1 system-ui;font-variant-numeric:tabular-nums}
+.digit-key{display:grid;place-items:center;box-sizing:border-box;background:rgba(27,44,64,.94);border:1px solid #58718a;border-bottom-width:calc(var(--unit)*.055);border-radius:calc(var(--unit)*.12);color:#e1e8f3}
+#keypad[data-layout="numpad"] [data-number="0"]{grid-column:span 2}.digit-key.pressed{background:var(--highlight);color:var(--highlight-ink);border-color:var(--highlight)}
+#keypad[data-style="numbers"] .digit-key{background:transparent;border-color:transparent;text-shadow:0 1px 3px #0009}
+#keypad[data-style="numbers"] .digit-key.pressed{color:var(--highlight);text-shadow:0 0 calc(var(--unit)*.15) var(--highlight)}
+.keypad-settings{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;padding:14px;border:1px solid #3c556f;border-radius:8px}.keypad-settings legend{padding:0 6px}.keypad-settings label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#keypadColorHex{width:100px}#keypadColor{width:48px;height:44px;padding:4px}#keypadError{color:#ffb68f;width:100%}
+@media(max-width:650px){body{padding:14px}.link{grid-template-columns:minmax(0,1fr) auto auto auto}.link>div{grid-column:1/-1}#embed label{margin-right:0}}
 body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px}body[data-audience="science"] #details{border-left:3px solid #65cdbb;padding-left:12px}body[data-audience="share"] #tools{border-left:3px solid #65cdbb;padding-left:12px}
 </style>
 <header><div><h1>Visual Area · Live</h1><p id="run">Waiting for saved results…</p></div><div id="connection" role="status">Connecting…</div></header>
 <nav id="topnav" aria-label="Dashboard navigation"></nav>
-<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing peripheral accuracy heatmap"></canvas><div id="waiting" role="status"></div>
-<p id="details"></p><small class="caption">Peripheral accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers included. Small samples remain uncertain.</small>
+<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing off-center accuracy heatmap"></canvas><div id="waiting" role="status"></div>
+<div id="keypad" role="img" aria-label="Live game number inputs"><div id="keypadKeys"></div></div>
+<p id="details"></p><small class="caption">Off-center accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers included. Small samples remain uncertain.</small>
 <div id="tools"><label>View <select id="audience"><option value="standard">Standard</option><option value="gamer">Gamer</option><option value="share">Share</option><option value="science">Science</option></select></label><label><input id="shareTools" type="checkbox"> Sharing tools</label><label><input id="autoZoom" type="checkbox"> Auto zoom</label><button id="copy">Copy share URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
-<section id="embed"><h2 id="setup">Share setup</h2><p class="help" id="widgetHelp">Transparent heatmap and stats views that scale to any frame. Pick a format, then copy a URL into an OBS Browser Source at the suggested size, or preview it in a window of that size.</p>
-<div class="setup"><div><label>Format <select id="format"></select></label><label>Fallback refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
+<section id="embed"><h2 id="setup">Share setup</h2><p class="help" id="widgetHelp">Transparent heatmap, stats, and keypad overlays. Copy a URL into an OBS Browser Source at the suggested size, or open it in a browser tab.</p>
+<fieldset class="keypad-settings"><legend>Keypad overlay</legend>
+<label>Layout <select id="keypadLayout"><option value="numpad">Numpad</option><option value="horizontal">Horizontal row</option><option value="vertical">Vertical column</option></select></label>
+<label>Style <select id="keypadStyle"><option value="keys">Keyboard keys</option><option value="numbers">Numbers only</option></select></label>
+<label>Highlight <input id="keypadColor" type="color" value="#41d2be" aria-label="Keypad highlight color"><input id="keypadColorHex" value="#41D2BE" maxlength="7" aria-label="Keypad highlight hex color" spellcheck="false"></label>
+<span id="keypadError" role="status"></span></fieldset>
+<p class="note">Keypad flashes last 300 ms and show number inputs during play, including mapped keyboard and controller answers. They do not indicate correctness. Layout, style, and color are kept in the overlay URL.</p>
+<div class="setup"><div><label>Heatmap / stats format <select id="format"></select></label><label>Fallback refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
 <div><label><input id="quiet" type="checkbox"> Hide the “Waiting for game” message in the overlay</label></div><div id="links"></div>
 <p class="note">Widget overlays never show your player name. Copied URLs always use real data, never demo data.</p><button id="copyDemo">Copy positioning URL (demo data)</button> <span id="copiedDemo"></span>
 <p class="note">In OBS: Sources → + → Browser, paste the URL, and set the width and height shown. The source waits for the game and connects by itself, so you can set it up first.</p></div>
-<div><label>Preview <select id="previewWidget"><option value="heatmap">Peripheral heatmap</option><option value="stats">Mini stats</option></select></label><label><input id="demoPreview" type="checkbox" checked> Use demo data</label>
+<div><label>Preview <select id="previewWidget"><option value="heatmap">Off-center heatmap</option><option value="stats">Mini stats</option><option value="keypad">Keypad</option></select></label><label><input id="demoPreview" type="checkbox" checked> Use demo data</label>
 <div id="previewBox"><iframe id="previewFrame" title="Overlay preview"></iframe></div><p class="note">The checkerboard shows what is transparent.</p></div></div></section>
 <p class="help" id="audienceHint"></p><p class="help" id="liveHelp">Use the share URL as an OBS Browser Source (suggested 1280 × 900), or capture this browser window. Resume the game to watch the map grow. Updates follow saved answers automatically. The interval above controls fallback polling (default 1 second). Keep the game open.</p>
 <script>
@@ -28,8 +43,8 @@ body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),current=location.protocol==='file:';let last=null;
 const currentToken='__CURRENT_TOKEN__',currentBase='http://127.0.0.1:__CURRENT_PORT__',resultsFile='__RESULTS_FILE__';
 const hubPrefs=(()=>{try{return JSON.parse('__HUB_PREFS__')}catch(e){return {}}})();
-const requestedView=current?params.get('view'):{'/heatmap':'heatmap','/stats':'stats'}[location.pathname];
-const view=['heatmap','stats'].includes(requestedView)?requestedView:'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
+const requestedView=current?params.get('view'):{'/heatmap':'heatmap','/stats':'stats','/keypad':'keypad'}[location.pathname];
+const view=['heatmap','stats','keypad'].includes(requestedView)?requestedView:'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
 const streamTools=params.has('tools')?params.get('tools')==='1':hubPrefs.streaming_tools===true,demo=params.get('demo')==='1';
 let pollMs=clampMs(params.get('refresh')??1000);
 if(view!=='full'){document.documentElement.classList.add('widget');document.body.classList.add('widget',view)}
@@ -48,11 +63,44 @@ emphasizeAudience();
 $('names').checked=params.get('name')==='1';
 $('autoZoom').checked=params.get('zoom')==='1';
 $('autoZoom').onchange=()=>{const url=new URL(location.href);url.searchParams.set('zoom',$('autoZoom').checked?'1':'0');history.replaceState(null,'',url.href);if(last)drawMap(last);if(view==='full'&&streamTools)renderLinks()};
+function keypadColor(value){return /^#?[0-9a-f]{6}$/i.test(value||'')?'#'+value.replace('#','').toUpperCase():null}
+function keypadOptions(search){return {layout:['numpad','horizontal','vertical'].includes(search.get('keypad_layout'))?search.get('keypad_layout'):'numpad',style:search.get('keypad_style')==='numbers'?'numbers':'keys',color:keypadColor(search.get('keypad_color'))||'#41D2BE'}}
+let keypadConfig=keypadOptions(params),keypadStream=null,keypadCursor=null,keypadConnected=false;
+const keypadTimers=new Map(),keypadNodes=new Map(),KEYPAD_FLASH_MS=300;
+function clearKeypad(){for(const timer of keypadTimers.values())clearTimeout(timer);keypadTimers.clear();for(const node of keypadNodes.values())node.classList.remove('pressed')}
+function sizeKeypad(){
+const columns=keypadConfig.layout==='numpad'?3:keypadConfig.layout==='horizontal'?10:1,rows=keypadConfig.layout==='numpad'?4:keypadConfig.layout==='horizontal'?1:10;
+const unit=Math.max(1,Math.min(innerWidth/(columns+(columns-1)*.08+.16),innerHeight/(rows+(rows-1)*.08+.16)));
+$('keypadKeys').style.setProperty('--columns',columns);$('keypadKeys').style.setProperty('--unit',unit+'px');$('keypadKeys').style.setProperty('--gap',unit*.08+'px')}
+function renderKeypad(){
+clearKeypad();keypadNodes.clear();const root=$('keypad'),keys=$('keypadKeys');keys.replaceChildren();root.dataset.layout=keypadConfig.layout;root.dataset.style=keypadConfig.style;root.style.setProperty('--highlight',keypadConfig.color);
+const rgb=[1,3,5].map(i=>parseInt(keypadConfig.color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4),light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+root.style.setProperty('--highlight-ink',light>.179?'#000000':'#ffffff');
+for(const n of keypadConfig.layout==='numpad'?[7,8,9,4,5,6,1,2,3,0]:[1,2,3,4,5,6,7,8,9,0]){const key=document.createElement('div');key.className='digit-key';key.dataset.number=String(n);key.textContent=String(n);keys.append(key);keypadNodes.set(n,key)}sizeKeypad()}
+function flashKeypad(number,age){const node=keypadNodes.get(number);if(!node||!Number.isFinite(age)||age<0||age>=KEYPAD_FLASH_MS)return;
+clearTimeout(keypadTimers.get(number));node.classList.add('pressed');keypadTimers.set(number,setTimeout(()=>{node.classList.remove('pressed');keypadTimers.delete(number)},KEYPAD_FLASH_MS-age))}
+function consumeKeypad(packet){
+if(!packet||typeof packet.stream!=='string'||!Number.isSafeInteger(packet.sequence)||packet.sequence<0||!Array.isArray(packet.events))return;
+if(keypadStream!==packet.stream){clearKeypad();keypadStream=packet.stream;keypadCursor=packet.sequence;return}
+if(packet.sequence<=keypadCursor)return;
+for(const event of packet.events){if(Number.isInteger(event.number)&&event.sequence>keypadCursor&&event.sequence<=packet.sequence)flashKeypad(event.number,event.age_ms)}
+keypadCursor=packet.sequence}
+function applyKeypadSettings(color){
+const valid=keypadColor(color);$('keypadError').textContent=valid?'':'Enter a six-digit hex color, such as #41D2BE.';if(!valid)return;
+keypadConfig={layout:$('keypadLayout').value,style:$('keypadStyle').value,color:valid};$('keypadColor').value=valid;$('keypadColorHex').value=valid;
+const url=new URL(location.href);url.searchParams.set('keypad_layout',keypadConfig.layout);url.searchParams.set('keypad_style',keypadConfig.style);url.searchParams.set('keypad_color',valid);history.replaceState(null,'',url.href);
+if(view==='keypad')renderKeypad();if(view==='full'&&streamTools)renderLinks()}
+$('keypadLayout').value=keypadConfig.layout;$('keypadStyle').value=keypadConfig.style;$('keypadColor').value=keypadConfig.color;$('keypadColorHex').value=keypadConfig.color;
+$('keypadLayout').onchange=$('keypadStyle').onchange=()=>applyKeypadSettings($('keypadColorHex').value);
+$('keypadColor').oninput=()=>applyKeypadSettings($('keypadColor').value);
+$('keypadColorHex').oninput=()=>{const color=$('keypadColorHex').value.trim();if(keypadColor(color))applyKeypadSettings(color)};
+$('keypadColorHex').onchange=()=>applyKeypadSettings($('keypadColorHex').value.trim());
+if(view==='keypad')renderKeypad();
 const percent=s=>s.n?(100*s.correct/s.n).toFixed(1)+'%':'—';
 function draw(d){
 last=d;document.body.classList.add('hasdata');$('run').textContent=(d.demo?'Demo data · ':'')+($('names').checked&&!d.demo?d.player+' · ':'')+d.mode+' · '+d.status+' · '+(d.exposure??'—')+' ms';
 const total=d.columns*d.rows-1,entries=Object.entries(d.cells);
-const cards=[['Recorded answers',d.recorded],['Center accuracy',percent(d.center)],['Peripheral accuracy',percent(d.peripheral)],['Locations tested',entries.length+' / '+total],['Correct peripheral mean',d.peripheral.mean_ms==null?'—':d.peripheral.mean_ms.toFixed(0)+' ms']];
+const cards=[['Recorded answers',d.recorded],['Center accuracy',percent(d.center)],['Off-center accuracy',percent(d.peripheral)],['Locations tested',entries.length+' / '+total],['Correct off-center mean',d.peripheral.mean_ms==null?'—':d.peripheral.mean_ms.toFixed(0)+' ms']];
 if(d.cleared!=null)cards.push(['Squares cleared',d.cleared+' / '+total]);
 if(d.seconds!=null)cards.push([d.time_complete?'Active play':'Play since timer update',Math.floor(d.seconds/60)+':'+String(Math.floor(d.seconds%60)).padStart(2,'0')],['Pauses',d.pauses]);
 $('cards').replaceChildren();for(const [title,value] of cards){const box=document.createElement('div');box.className='card';const label=document.createElement('small'),n=document.createElement('strong');label.textContent=title;n.textContent=value;box.append(label,n);$('cards').append(box)}
@@ -84,7 +132,7 @@ for(let r=0;r<d.rows;r++)for(let col=0;col<d.columns;col++){const cell=d.cells[r
 c.strokeStyle='white';c.lineWidth=2;c.beginPath();c.moveTo(d.width/2-5,d.height/2);c.lineTo(d.width/2+5,d.height/2);c.moveTo(d.width/2,d.height/2-5);c.lineTo(d.width/2,d.height/2+5);c.stroke();c.restore();
 canvas.mapView={d,left,top,right,bottom,k,ox,oy,cssW,cssH,cw,ch};
 }
-window.addEventListener('resize',()=>{if(last&&view==='heatmap')drawMap(last)});
+window.addEventListener('resize',()=>{if(last&&view==='heatmap')drawMap(last);if(view==='keypad')sizeKeypad();else if(view==='full'&&streamTools)renderPreview()});
 function cellAt(canvas,clientX,clientY){
 const m=canvas.mapView;if(!m)return null;
 const rect=canvas.getBoundingClientRect(),s=Math.min(rect.width/m.cssW,rect.height/m.cssH);if(!(s>0))return null;
@@ -97,6 +145,7 @@ function cellTitle(d,id){const cell=d.cells[id],n=cell?cell.n:0;return `Cell ${i
 $('map').addEventListener('mousemove',e=>{const canvas=$('map'),id=last?cellAt(canvas,e.clientX,e.clientY):null;canvas.title=id==null?'':cellTitle(last,id)});
 $('map').addEventListener('mouseleave',()=>{$('map').title=''});
 let demoTick=0;
+function demoKeypad(){demoTick++;return {stream:'demo',sequence:demoTick,events:[{sequence:demoTick,number:demoTick%10,age_ms:0}]}}
 function demoSnapshot(){demoTick++;const columns=9,rows=7,cx=4,cy=3,reach=1.2+((demoTick/3)%24)/24*4.2,cells={};let peripheralN=0,peripheralC=0;
 for(let r=0;r<rows;r++)for(let c=0;c<columns;c++){const dist=Math.hypot((c-cx)*.8,r-cy);if((c===cx&&r===cy)||dist>reach)continue;const n=3+Math.round((reach-dist)*2),rate=Math.max(.05,1-dist*.2),correct=Math.min(n,Math.round(n*rate));cells[r*columns+c]={n,correct,mean_ms:420};peripheralN+=n;peripheralC+=correct}
 const center=Math.max(2,Math.floor(peripheralN/2));
@@ -104,25 +153,28 @@ return {demo:true,status:'measurement',player:'Demo',mode:'demo',exposure:200,wi
 const statePill={paused:'⏸ PAUSED',complete:'✓ RUN FINISHED',no_peripheral_success:'✓ RUN FINISHED',practice_incomplete:'RUN ENDED'};
 function waitingText(){return last?'':'Waiting for game…'}
 let refreshTimer=null,refreshBusy=false,refreshPending=false;
-async function refresh(){if(refreshBusy){refreshPending=true;return}clearTimeout(refreshTimer);refreshBusy=true;try{let data;if(demo)data=demoSnapshot();else{const endpoint=current?currentBase+'/snapshot?token='+encodeURIComponent(currentToken):'/snapshot';const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');data=await response.json()}
-draw(data);$('connection').textContent=(demo?'DEMO DATA':statePill[data.status]||'● LIVE')+' · '+new Date().toLocaleTimeString();document.body.classList.remove('offline');$('waiting').textContent=''}
-catch(e){$('connection').textContent=last?'Disconnected · showing last saved view':'Waiting for the game · reconnecting automatically';document.body.classList.add('offline');$('waiting').textContent=last?'Reconnecting…':'Waiting for game…'}finally{refreshBusy=false;refreshTimer=setTimeout(refresh,refreshPending?0:pollMs);refreshPending=false}}
+async function refresh(){if(refreshBusy){refreshPending=true;return}clearTimeout(refreshTimer);refreshBusy=true;let connected=false;try{let data;if(demo)data=view==='keypad'?demoKeypad():demoSnapshot();else{const route=view==='keypad'?'/keypad-events':'/snapshot';const endpoint=new URL(route,current?currentBase:location.origin);if(current)endpoint.searchParams.set('token',currentToken);if(view==='keypad'&&keypadCursor!==null){endpoint.searchParams.set('since',keypadCursor);endpoint.searchParams.set('stream',keypadStream)}const response=await fetch(endpoint.href,{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');data=await response.json()}
+if(view==='keypad'){consumeKeypad(data);document.body.classList.add('hasdata')}else draw(data);connected=true;$('connection').textContent=(demo?'DEMO DATA':statePill[data.status]||'● LIVE')+' · '+new Date().toLocaleTimeString();document.body.classList.remove('offline');$('waiting').textContent=''}
+catch(e){if(view==='keypad')clearKeypad();$('connection').textContent=last?'Disconnected · showing last saved view':'Waiting for the game · reconnecting automatically';document.body.classList.add('offline');$('waiting').textContent=last?'Reconnecting…':'Waiting for game…'}finally{refreshBusy=false;refreshTimer=setTimeout(refresh,refreshPending?0:view==='keypad'&&!demo&&connected&&!keypadConnected?100:pollMs);refreshPending=false}}
 if(!demo&&typeof EventSource!=='undefined'){
     const events=new EventSource(current?currentBase+'/events?token='+encodeURIComponent(currentToken):'/events');
     events.onmessage=()=>refresh();
-    window.addEventListener('pagehide',()=>events.close());
+    events.onopen=()=>{keypadConnected=true};events.onerror=()=>{keypadConnected=false};
+    if(view==='keypad')events.addEventListener('keypad',event=>{try{consumeKeypad(JSON.parse(event.data));document.body.classList.add('hasdata');document.body.classList.remove('offline');$('waiting').textContent=''}catch(e){}});
+    window.addEventListener('pagehide',()=>{clearKeypad();events.close()});
 }
 $('names').onchange=()=>{if(last)draw(last)};
 $('copy').onclick=async()=>{const url=new URL(location.href);url.search='?stream=1'+($('names').checked?'&name=1':'')+($('autoZoom').checked?'&zoom=1':'');try{await navigator.clipboard.writeText(url.href);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url.href}};
 const formats={square:['Square',720,720],horizontal:['Horizontal banner',1280,360],vertical:['Vertical sidebar',360,1280],landscape:['Landscape 16:9',1280,720]};
-const widgets={heatmap:['Peripheral heatmap'],stats:['Mini stats']};
+const widgets={heatmap:['Off-center heatmap'],stats:['Mini stats'],keypad:['Keypad']};
 for(const [key,[name]] of Object.entries(formats))$('format').append(new Option(name,key));
 $('format').value='square';$('refreshMs').value=pollMs;
-function widgetUrl(name,useDemo=false){const url=current?new URL(location.href):new URL('/'+name,location.origin);if(current){url.search='';url.hash='';url.searchParams.set('view',name)}url.searchParams.set('refresh',pollMs);if($('autoZoom').checked)url.searchParams.set('zoom','1');if($('quiet').checked)url.searchParams.set('quiet','1');if(useDemo)url.searchParams.set('demo','1');return url.href}
-function renderPreview(){const [,w,h]=formats[$('format').value],box=$('previewBox'),frame=$('previewFrame'),scale=Math.min(1,520/w),src=widgetUrl($('previewWidget').value,$('demoPreview').checked);
+function widgetUrl(name,useDemo=false){const url=current?new URL(location.href):new URL('/'+name,location.origin);if(current){url.search='';url.hash='';url.searchParams.set('view',name)}url.searchParams.set('refresh',pollMs);if($('autoZoom').checked)url.searchParams.set('zoom','1');if($('quiet').checked)url.searchParams.set('quiet','1');if(name==='keypad'){url.searchParams.set('keypad_layout',keypadConfig.layout);url.searchParams.set('keypad_style',keypadConfig.style);url.searchParams.set('keypad_color',keypadConfig.color)}if(useDemo)url.searchParams.set('demo','1');return url.href}
+function widgetSize(name){return name==='keypad'?({numpad:['Numpad',360,480],horizontal:['Horizontal row',1000,100],vertical:['Vertical column',100,1000]}[keypadConfig.layout]):formats[$('format').value]}
+function renderPreview(){const [,w,h]=widgetSize($('previewWidget').value),box=$('previewBox'),frame=$('previewFrame'),scale=Math.min(1,520/w,520/h,(box.parentElement.clientWidth||520)/w),src=widgetUrl($('previewWidget').value,$('demoPreview').checked);
 box.style.width=Math.round(w*scale)+'px';box.style.height=Math.round(h*scale)+'px';frame.style.width=w+'px';frame.style.height=h+'px';frame.style.transform=`scale(${scale})`;if(frame.getAttribute('src')!==src)frame.src=src}
-function renderLinks(){const [name,w,h]=formats[$('format').value];$('links').replaceChildren();
-for(const [key,[title]] of Object.entries(widgets)){const url=widgetUrl(key),row=document.createElement('div'),text=document.createElement('div'),label=document.createElement('strong'),size=document.createElement('small'),input=document.createElement('input'),copy=document.createElement('button'),preview=document.createElement('button'),open=document.createElement('a');
+function renderLinks(){$('links').replaceChildren();
+for(const [key,[title]] of Object.entries(widgets)){const [name,w,h]=widgetSize(key),url=widgetUrl(key),row=document.createElement('div'),text=document.createElement('div'),label=document.createElement('strong'),size=document.createElement('small'),input=document.createElement('input'),copy=document.createElement('button'),preview=document.createElement('button'),open=document.createElement('a');
 row.className='link';label.textContent=title;size.textContent=`${current?'Preview':'OBS Browser Source'} ${w} × ${h} (${name})`;text.append(label,size);input.readOnly=true;input.value=url;input.setAttribute('aria-label',title+' URL');
 copy.textContent='Copy';copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);copy.textContent='Copied'}catch(e){input.select()}};
 preview.textContent='Preview';preview.onclick=()=>{$('previewWidget').value=key;renderPreview();$('previewBox').scrollIntoView({block:'nearest'})};

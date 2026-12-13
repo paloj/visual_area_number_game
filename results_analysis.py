@@ -65,6 +65,7 @@ def build_data(directory,base=None,include_svg=True):
                     rt=r.get('response_ms'),exposure=r.get('actual_exposure_ms'),
                     reliable=r.get('timing_reliable'),operation=r.get('operation','+'),
                     question=question_text(r),answer=question_answer(r),response=r.get('response'),
+                    input_source=r.get('input_source','unknown'),controller_name=r.get('controller_name'),
                     zero=r['a']==0 or r['b']==0,one=r['a']==1 or r['b']==1))
             except (KeyError,ValueError,TypeError,ZeroDivisionError):continue
         cleared=None

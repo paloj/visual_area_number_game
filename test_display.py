@@ -7,6 +7,51 @@ from types import SimpleNamespace
 
 
 class DisplayTests(unittest.TestCase):
+    def test_game_heatmap_shortcut_opens_combined_dashboard(self):
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg
+        menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=480),'unused.json')
+        with patch.object(menu,'open_analysis') as report,patch.object(pg.event,'get',return_value=[pg.event.Event(pg.KEYDOWN,key=pg.K_RETURN)]):
+            self.assertEqual(menu.show(open_report=True),'resume')
+        report.assert_called_once()
+
+    def test_enter_continues_information_and_pause_screens(self):
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg
+        for key in (pg.K_SPACE,pg.K_RETURN,pg.K_KP_ENTER):
+            with self.subTest(key=key),patch.object(d,'release_keys'),patch.object(d,'events',return_value=[pg.event.Event(pg.KEYDOWN,key=key)]):
+                d.message(['Instructions','Continue when ready.'])
+            menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=480),'unused.json')
+            menu.handle(pg.event.Event(pg.KEYDOWN,key=key))
+            self.assertEqual(menu.action,'resume')
+
+    def test_pause_has_one_results_entry_and_heatmap_shortcut_opens_it(self):
+        from pause_menu import PauseMenu
+        d=self.display;pg=d.pg
+        menu=PauseMenu(d,dict(trials=[],schedule=[],trial_budget=480),'unused.json')
+        menu.draw()
+        self.assertEqual(set(menu.buttons),{'resume','analysis','debug','menu','quit'})
+        with patch.object(menu,'open_analysis') as report:
+            menu.handle(pg.event.Event(pg.KEYDOWN,key=getattr(pg,'K_'+d.key_bindings['heatmap'])))
+            report.assert_called_once()
+        self.assertIsNone(menu.action)
+
+    def test_customize_reset_all_includes_keys_and_waits_for_apply(self):
+        from advanced_settings import AdvancedMenu,DEFAULTS,DEFAULT_KEY_BINDINGS,validate_app_settings
+        settings=dict(DEFAULTS,font_size=64,background_hex='#123456')
+        keys=dict(DEFAULT_KEY_BINDINGS,pause='o')
+        menu=AdvancedMenu(self.display,settings,keys,{'interface_preset':'research','show_intro':False})
+        menu.draw()
+        menu.handle(self.display.pg.event.Event(self.display.pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['defaults'].center))
+        self.assertEqual(menu.values,{k:str(v) for k,v in DEFAULTS.items()})
+        self.assertEqual(menu.key_bindings,DEFAULT_KEY_BINDINGS)
+        self.assertEqual(menu.app,validate_app_settings({}))
+        self.assertIsNone(menu.result)
+        self.assertEqual(settings['font_size'],64)
+        self.assertEqual(keys['pause'],'o')
+        menu.apply()
+        self.assertEqual(menu.result,DEFAULTS)
+
     def test_intro_checkbox_persists_and_can_be_reenabled_in_customize(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path
@@ -432,6 +477,119 @@ class DisplayTests(unittest.TestCase):
         self.assertFalse(row['timing_reliable'])
         self.assertIn('refresh_sync_unverified',row['timing_flags'])
 
+    def test_wall_feedback_starts_on_early_answer_without_shortening_exposure(self):
+        from wall_break import board_layout
+        from advanced_settings import rgb
+        d=self.display;pg=d.pg
+        d.wall_session=dict(sampling='wall_break',grid=9,trials=[],schedule=[],
+                            **board_layout(d.width,d.height,40,24,56))
+        target=dict(kind='peripheral',cell=d.wall_session['rows']//2*d.wall_session['columns']+d.wall_session['columns']//2+1,
+                    x=d.width//2+56,y=d.height//2,a=2,b=3)
+        text=d.font.render('2+3',True,rgb(d.advanced['text_hex']))
+        pixel=next((x,y) for y in range(text.get_height()) for x in range(text.get_width())
+                   if text.get_at((x,y)).a==255)
+        rect=text.get_rect(center=(target['x'],target['y']))
+        position=(rect.x+pixel[0],rect.y+pixel[1])
+        first_feedback=[];feedback_frames=[];flips=[];draw=d.draw_wall_feedback;flip=pg.display.flip
+        def capture_draw(*args,**kwargs):
+            if not first_feedback:first_feedback.append(time.perf_counter())
+            draw(*args,**kwargs)
+        def capture_flip():
+            flips.append(time.perf_counter())
+            if first_feedback:feedback_frames.append((flips[-1],d.screen.get_at(position)))
+            flip()
+        with patch.object(d,'draw_wall_feedback',capture_draw),patch.object(pg.display,'flip',capture_flip):
+            row=self.run_trial([pg.K_5],exposure=300,target=target)
+        self.assertTrue(row['correct'])
+        self.assertLess(row['response_ms'],100)
+        self.assertGreaterEqual(row['actual_exposure_ms'],300)
+        self.assertLess(first_feedback[0]-(flips[1]+row['response_ms']/1000),.12)
+        self.assertTrue(any(color[:3]==rgb(d.advanced['text_hex'])
+                            for _,color in feedback_frames))
+
+    def test_wall_animation_preserves_software_exposure_deadline(self):
+        from wall_break import board_layout
+        d=self.display;pg=d.pg;now=[0.0];sent=[False];feedback=[]
+        d.timing=dict(sync_verified=False)
+        d.advanced.update(delay_mode='fixed',delay_ms=0)
+        d.wall_session=dict(sampling='wall_break',grid=9,trials=[],schedule=[],
+                            **board_layout(d.width,d.height,40,24,56))
+        target=dict(kind='peripheral',cell=d.wall_session['rows']//2*d.wall_session['columns']+d.wall_session['columns']//2+1,
+                    x=d.width//2+56,y=d.height//2,a=2,b=3)
+        class Clock:
+            def tick(self,hz):now[0]+=1/hz
+        d.clock=Clock()
+        def events():
+            if now[0]>=.020 and not sent[0]:
+                sent[0]=True
+                return [pg.event.Event(pg.KEYDOWN,key=pg.K_5)]
+            return []
+        draw=d.draw_wall_feedback
+        def animate(*args,**kwargs):feedback.append(now[0]);draw(*args,**kwargs)
+        with patch('visual_game.time.perf_counter',side_effect=lambda:now[0]), \
+             patch.object(pg.display,'flip'),patch.object(d,'release_keys'), \
+             patch.object(d,'events',side_effect=events),patch.object(d,'draw_wall_feedback',side_effect=animate):
+            row=d.trial(target,173,1000,'measurement',1)
+        self.assertTrue(row['correct'])
+        self.assertGreaterEqual(row['actual_exposure_ms'],173)
+        self.assertLessEqual(row['actual_exposure_ms'],174)
+        self.assertLess(feedback[0],.022)
+        self.assertGreater(now[0],.19)  # Animation continues after the question disappears.
+
+    def test_wall_partial_hit_shows_cracks_during_early_feedback(self):
+        from wall_break import board_layout,draw_cracks
+        d=self.display;pg=d.pg
+        d.wall_session=dict(sampling='wall_break',grid=9,trials=[],schedule=[],
+                            wall_rules=dict(hits_to_break=2,revival_misses=3),
+                            **board_layout(d.width,d.height,40,24,56))
+        target=dict(kind='peripheral',cell=d.wall_session['rows']//2*d.wall_session['columns']+d.wall_session['columns']//2+1,
+                    x=d.width//2+56,y=d.height//2,a=2,b=3)
+        with patch('wall_break.draw_cracks',wraps=draw_cracks) as cracks:
+            row=self.run_trial([pg.K_5],exposure=300,target=target)
+        self.assertTrue(row['correct'])
+        self.assertGreater(cracks.call_count,0)
+        self.assertEqual(cracks.call_args.args[3],1)
+
+    def test_frame_counted_wall_feedback_keeps_exposure_frames(self):
+        from wall_break import board_layout
+        d=self.display;pg=d.pg
+        d.wall_session=dict(sampling='wall_break',grid=9,trials=[],schedule=[],
+                            **board_layout(d.width,d.height,40,24,56))
+        target=dict(kind='peripheral',cell=d.wall_session['rows']//2*d.wall_session['columns']+d.wall_session['columns']//2+1,
+                    x=d.width//2+56,y=d.height//2,a=2,b=3)
+        d.timing=dict(sync_verified=True,frame_ms=10)
+        flip=pg.display.flip
+        def frame():
+            time.sleep(.01)
+            flip()
+        with patch.object(pg.display,'flip',frame):
+            row=self.run_trial([pg.K_5],exposure=80,target=target)
+        self.assertTrue(row['correct'])
+        self.assertLess(row['response_ms'],80)
+        self.assertEqual(row['exposure_frames'],8)
+        self.assertEqual(len(row['present_intervals_ms']),8)
+        self.assertGreaterEqual(row['actual_exposure_ms'],80)
+
+    def test_wrong_wall_answers_show_feedback_during_exposure(self):
+        from wall_break import board_layout
+        d=self.display;pg=d.pg
+        s=dict(sampling='wall_break',grid=9,trials=[],schedule=[],wall_break_version=4,
+               **board_layout(d.width,d.height,40,24,56))
+        d.wall_session=s
+        cell=s['rows']//2*s['columns']+s['columns']//2+1
+        target=dict(kind='peripheral',cell=cell,x=d.width//2+56,y=d.height//2,a=2,b=3)
+        with patch.object(d,'draw_wall_feedback',wraps=d.draw_wall_feedback) as draw:
+            row=self.run_trial([pg.K_4],exposure=300,target=target)
+        self.assertFalse(row['correct'])
+        self.assertGreater(draw.call_count,0)
+        self.assertNotIn('wall_undo_cell',draw.call_args.args[0])
+        s['trials'].append(dict(target,phase='measurement',correct=True))
+        center=dict(kind='center',cell=cell-1,x=d.width//2,y=d.height//2,a=2,b=3)
+        with patch.object(d,'draw_wall_feedback',wraps=d.draw_wall_feedback) as draw:
+            row=self.run_trial([pg.K_4],exposure=300,target=center)
+        self.assertFalse(row['correct'])
+        self.assertEqual(draw.call_args.args[0]['wall_undo_cell'],cell)
+
     def test_unknown_key_times_out(self):
         row = self.run_trial([self.display.pg.K_j])
         self.assertEqual(row['outcome'], 'timeout')
@@ -604,8 +762,8 @@ class DisplayTests(unittest.TestCase):
         pg = self.display.pg
         menu = PauseMenu(self.display,dict(trials=[],schedule=[],trial_budget=480),'unused.json')
         menu.draw()
-        with patch.object(menu,'generate') as generate:
-            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['heatmap'].center))
+        with patch.object(menu,'open_analysis') as generate:
+            menu.handle(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=menu.buttons['analysis'].center))
             generate.assert_called_once()
             self.assertIsNone(menu.action)
             menu.handle(pg.event.Event(pg.WINDOWFOCUSLOST))
@@ -875,7 +1033,8 @@ class DisplayTests(unittest.TestCase):
         self.assertIn('analysis',pause.buttons)
         pause.app['streaming_tools']=True
         pause.draw()
-        self.assertIn('live',pause.buttons)
+        self.assertNotIn('live',pause.buttons)
+        self.assertIn('analysis',pause.buttons)
         with patch.object(pause,'open_analysis') as analysis,patch('pause_menu.start_live_dashboard') as start:
             pause.open_live()
             analysis.assert_called_once_with('live')

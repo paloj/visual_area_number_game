@@ -26,9 +26,12 @@ class LiveDashboardRouteTests(unittest.TestCase):
                 with urlopen(base+'/events?token=test-token',timeout=2) as events:
                     self.assertEqual(events.headers['Content-Type'],'text/event-stream')
                     def saved_event():
+                        kind='message'
                         while True:
                             line=events.readline()
-                            if line.startswith(b'data:'):return line
+                            if line.startswith(b'event:'):kind=line.decode().split(':',1)[1].strip()
+                            if line==b'\n':kind='message'
+                            if line.startswith(b'data:') and kind=='message':return line
                             if not line:self.fail('Event stream ended')
                     self.assertEqual(saved_event(),b'data: saved\n')
                     with urlopen(base+'/snapshot?token=test-token',timeout=2) as response:
@@ -116,7 +119,7 @@ class LiveDashboardRouteTests(unittest.TestCase):
             try:
                 base = f'http://127.0.0.1:{server.server_address[1]}'
                 page = urlopen(f'{base}/').read()
-                for route in ('/heatmap', '/stats'):
+                for route in ('/heatmap', '/stats', '/keypad'):
                     with urlopen(f'{base}{route}') as response:
                         self.assertEqual(response.read(), page)
                         self.assertIn('text/html', response.headers['Content-Type'])

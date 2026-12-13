@@ -1,5 +1,6 @@
 """Optional fine calibration after the standard peripheral calibration."""
 from game_core import PauseGame
+from menu_theme import BG, TEAL, INK, MUTED, card
 
 
 class ExposureChoiceMenu:
@@ -13,19 +14,18 @@ class ExposureChoiceMenu:
         self.result=None
 
     def draw(self):
-        d=self.display;pg=d.pg;d.clear();s=d.px
+        d=self.display;pg=d.pg;d.screen.fill(BG);s=d.px
         left=max(s(20),(d.width-s(850))//2);top=max(s(20),(d.height-s(380))//2)
         hz=self.timing.get('refresh_hz');frame=self.timing['frame_ms']
         lines=[f'{self.requested:g} ms exposure on a {hz} Hz display will not be accurate.',
                f'Exposures are whole frames of {frame:.2f} ms, so it would run as {self.alternatives["planned"]:.2f} ms.',
                'Use one of these exact exposures instead?']
         for i,line in enumerate(lines):
-            d.screen.blit(d.ui_font.render(line,True,(225,232,243)),(left,top+i*s(36)))
+            d.screen.blit(d.ui_font.render(line,True,TEAL if i==0 else MUTED),(left,top+i*s(36)))
         self.buttons=[]
         for i,(title,_) in enumerate(self.options):
             box=pg.Rect(left,top+s(135)+i*s(58),s(600),s(48));self.buttons.append(box)
-            pg.draw.rect(d.screen,(38,121,111),box,border_radius=s(6))
-            if i==self.selected:pg.draw.rect(d.screen,(130,220,240),box,2,border_radius=s(6))
+            card(d,box,selected=i==self.selected)
             d.screen.blit(d.ui_font.render(title,True,(225,232,243)),(box.x+s(15),box.y+s(14)))
         d.screen.blit(d.ui_font.render('Up/Down selects. Enter or Space confirms. Esc saves and returns to menu.',True,(160,178,200)),
                       (left,top+s(135)+len(self.options)*s(58)+s(12)))
@@ -47,7 +47,7 @@ class ExposureChoiceMenu:
             while self.result is None:
                 try:
                     self.draw()
-                    for event in d.events():self.handle(event)
+                    for event in d.menu_events(self,calibration=True):self.handle(event)
                     d.clock.tick(60)
                 except PauseGame as pause:
                     if d.on_pause is not None:d.on_pause(pause.open_report)
@@ -61,10 +61,10 @@ class FineCalibrationMenu:
         self.selected=0;self.result=None
 
     def draw(self):
-        d=self.display;pg=d.pg;d.clear();s=d.px
+        d=self.display;pg=d.pg;d.screen.fill(BG);s=d.px
         left=max(s(20),(d.width-s(850))//2);top=max(s(20),(d.height-s(380))//2)
         lines=[f'Calibration confirmed: {self.duration:.2f} ms',
-               'Use this exposure, or optionally refine it with more peripheral questions.',
+               'Use this exposure, or optionally refine it with more off-center questions.',
                'Fine calibration aims for a 5 ms bracket, limited by monitor refresh.']
         if self.candidate is not None:
             lines += [f'Next test: {self.candidate:.2f} ms. One display frame: {self.timing["frame_ms"]:.2f} ms.',
@@ -74,13 +74,12 @@ class FineCalibrationMenu:
                       'The calibration floor or display timing limits further refinement.']
         lines += ['Exposure stays fixed once the measured run starts.']
         for i,line in enumerate(lines):
-            d.screen.blit(d.ui_font.render(line,True,(225,232,243)),(left,top+i*s(36)))
+            d.screen.blit(d.ui_font.render(line,True,TEAL if i==0 else MUTED),(left,top+i*s(36)))
         self.buttons=[]
         for i,title in enumerate((f'Use {self.duration:.2f} ms','Fine-tune exposure')):
             box=pg.Rect(left+i*s(430),top+s(245),s(410),s(48));self.buttons.append(box)
             enabled=i==0 or self.candidate is not None
-            pg.draw.rect(d.screen,(38,121,111) if enabled else (29,42,60),box,border_radius=s(6))
-            if i==self.selected:pg.draw.rect(d.screen,(130,220,240),box,2,border_radius=s(6))
+            card(d,box,selected=i==self.selected,primary=i==0,enabled=enabled)
             d.screen.blit(d.ui_font.render(title,True,(225,232,243) if enabled else (110,124,140)),(box.x+s(15),box.y+s(14)))
         d.screen.blit(d.ui_font.render('Left/Right selects. Enter or Space confirms. Esc saves and returns to menu.',True,(160,178,200)),(left,top+s(320)))
         pg.display.flip()
@@ -100,7 +99,7 @@ class FineCalibrationMenu:
             while self.result is None:
                 try:
                     self.draw()
-                    for event in d.events():self.handle(event)
+                    for event in d.menu_events(self,calibration=True):self.handle(event)
                     d.clock.tick(60)
                 except PauseGame as pause:
                     if d.on_pause is not None:d.on_pause(pause.open_report)

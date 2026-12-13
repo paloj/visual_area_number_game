@@ -72,15 +72,15 @@ def plan_summary(mode,width,height,text_size,questions,preference,pace):
         return ('No question limit: clear the whole board, with pause/save/continue anytime.',
                 'Difficulty sets hits and revival penalties; exposure stays separate. No probes.')
     if mode=='refine':
-        return (f'Up to {questions} additional questions; {questions//2} peripheral trials.',
+        return (f'Up to {questions} additional questions; {questions//2} off-center trials.',
                 'Select a saved run next. Its exposure and coordinates are preserved.')
     if mode=='whole_screen':
         plan=whole_screen_plan(width,height,*text_size,questions,preference)
         lo,hi=plan['minimum_repeats'],plan['maximum_repeats']
         repeat_text=str(lo) if lo==hi else f'{lo}-{hi}'
-        return (f'{questions} questions: {questions//2} peripheral trials at {plan["planned_locations"]} locations.',
+        return (f'{questions} questions: {questions//2} off-center trials at {plan["planned_locations"]} locations.',
                 f'{repeat_text} answers per location; all regions sampled, including corners.')
     policy=expansion_policy(pace,preference)
-    return (f'{questions} questions: up to {questions//2} peripheral trials. Location count is adaptive.',
+    return (f'{questions} questions: up to {questions//2} off-center trials. Location count is adaptive.',
             f'{PACE_LABELS[pace]} expansion: opens after {policy["success_threshold"]} successes; '
             f'gaps filled to {policy["gap_target"]} answers ({PREFERENCE_LABELS[preference]}).')

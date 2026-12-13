@@ -1,5 +1,5 @@
-from menu_theme import BG, TEAL, card
 """Select a saved run without command-line arguments."""
+from menu_theme import BG, TEAL, card
 from datetime import datetime
 from pathlib import Path
 from game_core import load_session, measured_trials, trial_budget, progress_text
@@ -16,6 +16,17 @@ def saved_runs(directory):
         except (ValueError,KeyError,OSError):
             continue
     return [(path,session) for _,path,session in sorted(result,key=lambda item:item[0],reverse=True)]
+
+
+def latest_continuable_run(directory):
+    """Read only: use the same eligibility rules as the saved-runs browser."""
+    for path,session in saved_runs(directory):
+        try:
+            if not all(key in session for key in ('width','height','trials','schedule')):continue
+            if PreviousRuns.availability(session,'continue')[0]:return path,session
+        except (ValueError,KeyError,TypeError,IndexError,OverflowError):
+            continue
+    return None
 
 
 class PreviousRuns:
@@ -97,10 +108,11 @@ class PreviousRuns:
             from wall_break import board_complete
             return 'Board cleared' if board_complete(session) else 'Ready to continue'
         return {'paused':'Paused','complete':'Complete','practice_incomplete':'Calibration incomplete',
-                'no_peripheral_success':'No peripheral success','measurement':'In progress',
+                'no_peripheral_success':'No off-center success','measurement':'In progress',
                 'practice':'Calibration in progress'}.get(status,status or 'Unknown')
 
-    def availability(self,session,action):
+    @staticmethod
+    def availability(session,action):
         if action=='save':
             available=bool(session.get('exposure_ms')) and bool(measured_trials(session))
             return available,'' if available else 'This game has no completed measured questions.'
@@ -202,7 +214,7 @@ class PreviousRuns:
         self.point_boxes={}
         if needs_amount:
             label('Additional measured questions (includes center questions)',left,top+s(510))
-            pg.draw.rect(d.screen,(35,75,100) if self.editing else (29,42,60),self.amount,border_radius=s(5))
+            card(d,self.amount,selected=self.editing)
             label(self.extra,left+s(12),self.amount.y+s(10),width=self.amount.width-s(24))
         if self.selected_action=='save':
             for i,(key,title,value) in enumerate((('question','Measured question number, or current',self.point_question),
@@ -210,7 +222,7 @@ class PreviousRuns:
                 x=left+i*s(415)
                 label(title,x,top+s(510),width=s(395))
                 box=pg.Rect(x,top+s(540),s(395),s(40));self.point_boxes[key]=box
-                pg.draw.rect(d.screen,(35,75,100) if self.editing and self.edit_field==key else (29,42,60),box,border_radius=s(5))
+                card(d,box,selected=self.editing and self.edit_field==key)
                 label(value,x+s(12),box.y+s(10),width=box.width-s(24))
         self.back_box=pg.Rect(left,top+s(600),s(160),s(40))
         self.start_box=pg.Rect(left+s(600),top+s(600),s(220),s(40))
@@ -270,6 +282,6 @@ class PreviousRuns:
     def show(self):
         while not self.back and self.result is None:
             self.draw()
-            for event in self.display.pg.event.get():self.handle(event)
+            for event in self.display.menu_events(self):self.handle(event)
             self.display.clock.tick(60)
         return self.result

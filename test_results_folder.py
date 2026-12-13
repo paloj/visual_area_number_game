@@ -17,7 +17,7 @@ class FolderResultsTests(unittest.TestCase):
             trials=[]
             for i,(a,b,op,correct) in enumerate([(2,3,'+',True),(4,1,'-',False),(2,3,'*',True),(8,2,'/',True)]*4):
                 trials.append(dict(phase='measurement',kind='center' if i%2==0 else 'peripheral',cell=4 if i%2==0 else (i//2)%4,
-                                   x=30,y=50,a=a,b=b,operation=op,correct=correct,response_ms=650,actual_exposure_ms=170,zero_symbol='Z'))
+                                   x=30,y=50,a=a,b=b,operation=op,correct=correct,response_ms=650,actual_exposure_ms=170,zero_symbol='Z',input_source='controller' if i%2 else 'keyboard',controller_name='Test pad' if i%2 else None))
             for name,extra in [('adaptive',dict(sampling='adaptive',statistics_start_index=4)),
                                ('wall',dict(sampling='wall_break',wall_break_version=3,wall_difficulty='medium'))]:
                 session=dict(schema_version=1,seed=12,created_at='2026-12-06',player='Tester',width=800,height=600,grid=3,columns=3,rows=3,

@@ -1,12 +1,56 @@
 # Visual area number game
 
-The revised game is **`visual_game.py`**. It measures addition-task accuracy and
-response time across screen regions while the player keeps looking at the center.
+The revised game is **`visual_game.py`**. It measures arithmetic-task accuracy and
+response time across screen regions using brief questions that alternate between
+the fixed screen center and other locations.
 The original prototype is archived under `legacy/`, separate from the current application.
 
 See [the development roadmap](ROADMAP.md) for planned features and release targets.
 The [competitor comparison](COMPETITOR_COMPARISON.md) documents related products,
 sources, and the proposed differentiation.
+
+## First launch and experience preferences
+
+The first interactive launch asks you to choose **Gamer** or **Research**. Existing
+installations are asked once if they have not made this choice yet.
+
+- **Gamer** starts new-run setup on **Wall Break**, with game-focused menus.
+- **Research** starts on **Visual Area Benchmark**, with measurement modes,
+  detailed analysis, and technical settings.
+
+Change this in **Customize > Interface > Experience**. Choosing an experience
+applies its menu preset; you can then use the existing preset and feature overrides
+to show either group of tools. Exposure, question rules, display settings, input
+bindings, and saved runs remain unchanged. Live updates and sharing stay independent.
+An explicit `--sampling` choice overrides the initial menu default; `--no-menu`
+continues to use command-line settings without showing onboarding.
+
+**Continue previous run** opens the most recently updated unfinished run directly,
+using its original file and settings. The button shows the player, mode, and progress
+and appears only when a continuable run exists. **Quick continue** in the Interface
+tab offers **Auto** (shown for Gamer only), **On** (also shown for Research), and
+**Off**. **Saved runs** remains available in both experiences for browsing,
+continuation, extension, and starting points. Resetting all settings clears the
+experience choice, so the selection is shown again.
+
+## Help
+
+Open **Help** from the main menu (or press **F1** there) for **How to play**,
+**Reading results**, and **Eye movement**. Help supports keyboard, mouse, and
+controller navigation and does not change run settings. The usual setup and
+game screens show task instructions without gaze requirements.
+
+Eye movement is free: keeping your gaze on the center is not required. You may
+look toward a question when exposure allows time. Alternating central questions
+bring the task back to the center regularly; the center marker is a reference,
+not an enforced fixation point. The app does not track eyes, so recorded answers
+cannot distinguish direct looking from recognition without looking toward a target.
+
+Heatmaps describe task performance with the chosen strategy and settings, not
+measured gaze or a clinical visual-field test. Difficult regions do not diagnose
+blind spots. Wall Break's visible tiles and feedback make targets more predictable;
+Visual Area Benchmark offers a more controlled task with hidden locations and
+repeated sampling. Neither mode verifies eye position.
 
 ## One-file installer (Windows, macOS, Linux)
 
@@ -84,7 +128,7 @@ physical monitor timing.
 
 **Have gaps in an existing map? Double-click `Fill Gaps.cmd`.** This takes the latest
 adaptive session and creates a separate continuation with up to **800 additional
-questions** (400 peripheral). Existing answers, exposure, spacing, and question-pool
+questions** (400 off-center). Existing answers, exposure, spacing, and question-pool
 rules are preserved. It measures missing and lightly sampled locations between
 existing paths, targeting three answers per location, and does not expand outside
 the selected footprint. The original JSON is never overwritten. P pauses and H
@@ -127,9 +171,9 @@ changes and calibrations are not remembered for that display.
   at 60 Hz, two frames are about 33.33 ms. The millisecond floor also applies.
 - Auto pause every N questions (default 48; 0 = never). Breaks happen at these
   intervals in every game mode; the break screen reports recent center accuracy.
-- Calibration distance from fixation and question font size.
-- Fixation cross arm length in pixels (default 5, matching earlier runs).
-- Background, question text, fixation, and Wall Break crack colors as six-digit hex values, with
+- Calibration distance from the center and question font size.
+- Center marker arm length in pixels (default 5, matching earlier runs).
+- Background, question text, center marker, and Wall Break crack colors as six-digit hex values, with
   or without `#`. A preview is shown. Invisible same-color combinations are rejected.
 - Wall Break crack opacity from 0% (hidden) to 100% (solid), applied to both the
   crack and its outline. The default crack color is dark gray (`#56616B`); existing
@@ -225,7 +269,7 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   Difficulty is saved with the run and shown in history, the pause menu, and heatmap titles.
   Continuing or extending a run keeps its difficulty; older runs default to Easy.
   Difficulty changes board rules only, independently of calibrated or manual exposure.
-  Questions alternate center/peripheral, selecting only unbroken squares touching
+  Questions alternate center/off-center, selecting only unbroken squares touching
   a cleared square. Selection balances sides first, then favors nearby and untried
   squares, with increasing priority while they wait, retaining randomness and avoiding
   the last two positions when alternatives exist. Eligible squares must neighbor
@@ -234,20 +278,20 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   answer, and unlocks its neighbors. Incorrect/unsure/timed-out answers leave the
   square intact for later retries. There are no discovery or beyond-failure probes.
   A wrong, unsure, or timed-out **center** answer restores the latest still-cleared
-  peripheral square. Repeated center misses undo earlier breaks in reverse order;
+  off-center square. Repeated center misses undo earlier breaks in reverse order;
   the center itself stays cleared. Reaching the difficulty's miss interval
-  on an individual peripheral square restores all adjacent cleared squares; the
-  center remains cleared. A pending peripheral target is reselected if
+  on an individual off-center square restores all adjacent cleared squares; the
+  center remains cleared. A pending off-center target is reselected if
   undoing a break makes it unreachable. The stored answer history is not rewritten.
   Restored squares return at full strength; partially cracked neighbors keep their
   progress. Isolated cleared areas remain active and can generate neighboring targets.
-  Each unsuccessful peripheral attempt deepens that square's red tint. Counts are
+  Each unsuccessful off-center attempt deepens that square's red tint. Counts are
   per square, survive save/resume, and remain if a cleared square is later restored.
-  Center penalties do not add peripheral misses. Continuing an older Wall Break
+  Center penalties do not add off-center misses. Continuing an older Wall Break
   run enables penalties for future answers only; historical center misses are not
   applied retroactively.
-  The play screen shows only the board, fixation, questions, and gameplay feedback.
-  Open the pause menu to see cleared squares, percentage, and peripheral attempts.
+  The play screen shows only the board, center marker, questions, and gameplay feedback.
+  Open the pause menu to see cleared squares, percentage, and off-center attempts.
   Standard Wall Break has no question budget: the run ends only when the board is
   fully cleared. Its setup hides the question-budget field. Pause, save, and use
   **Previous runs > Continue** across as many sessions as needed; no extension is
@@ -262,12 +306,12 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   per-square mistake counts, and waiting priorities reset. The change is saved
   with the run; answers and their original positions are not rewritten. Reports
   group old positions into the current grid, and positions outside that grid or
-  inside its center square do not appear in the peripheral map. Total answers
+  inside its center square do not appear in the off-center map. Total answers
   remain in the statistics.
   Calibration, if enabled, runs before the board appears. Exposure stays fixed.
   **Play time and pauses:** the pause menu, saved-run list, completion
   screen, and heatmap show accumulated active play time and pause count. Timing
-  starts after the run instructions, includes fixation, questions, responses, and
+  starts after the run instructions, includes delays, questions, responses, and
   ordinary between-question feedback, and freezes when the final square clears.
   Pause-menu time, heatmap viewing, automatic rest breaks, calibration, instructions,
   refresh checks during a pause, and time between launches are excluded. Manual
@@ -288,7 +332,7 @@ From the main menu, choose **Start a new run**, then click the mode selector to 
   fills gaps, or repeats uncertain locations; exposure stays fixed. Slow expansion
   also requires three successes to open neighbors, instead of two.
 - **Whole screen**: automatically choose a grid spanning the screen, including
-  corners, from the question budget. Every planned peripheral location is visited
+  corners, from the question budget. Every planned off-center location is visited
   once before the next shuffled pass. A smaller budget gives a coarser map.
   The preview shows exact location and repeat counts; at least 16 questions are needed.
 Saved-run actions are separate from new-run setup. Choose **Continue a saved run**
@@ -314,11 +358,11 @@ the current preferences. A snapshot of an actively played game uses its latest
 saved state; save or pause that game first to include its most recent question.
 
 The preference button cycles **Wider coverage / Balanced / More repeats**.
-For Whole screen these aim for roughly 3 / 5 / 10 peripheral answers per location,
+For Whole screen these aim for roughly 3 / 5 / 10 off-center answers per location,
 subject to grid shape and available space. For expansion they change the allocation
 and gap targets (1 / 3 / 5 answers). Adaptive coverage remains dependent on answers;
 the preview is not a promise to reach the screen edges. All budgets include the
-alternating center questions, leaving half for peripheral measurements.
+alternating center questions, leaving half for off-center measurements.
 Whole-screen coverage means sampling regions, not testing every pixel; sparse
 maps still need more measurements to resolve a detailed boundary.
 
@@ -334,7 +378,7 @@ claim. Untested gaps remain unknown and still receive measurements; exposure and
 spacing do not change. More repeats retains a two-answer gap target for successful
 supported locations; Balanced and Wider coverage can use one.
 
-Version 7 adds accelerated discovery when at least 31 of the last 32 peripheral
+Version 7 adds accelerated discovery when at least 31 of the last 32 off-center
 answers are correct and not timing-flagged, and at least 15 of the last 16 center
 answers are correct. Balanced/Fast expansion then allocates 70% of slots to discovery,
 20% to gaps, and 10% to uncertain edges (with useful-work fallbacks). Discovery
@@ -345,19 +389,19 @@ coarser exploratory map while performance remains high; skipped positions are ne
 colored as measured. When performance drops, normal gap and edge refinement resumes.
 Slow expansion and Fill gaps do not use these probes. Exposure remains fixed.
 
-Version 8 selects among useful regions using recent peripheral history across all
+Version 8 selects among useful regions using recent off-center history across all
 task types, rather than balancing outward exploration alone. Regions sampled less
-in the last 24 peripheral trials receive more weight. When alternatives exist, it
+in the last 24 off-center trials receive more weight. When alternatives exist, it
 avoids a third consecutive target in one quadrant and positions within two grid
 steps of the last two targets. It randomizes task order within 20-trial blocks;
 regions are not shown in a fixed rotation. If a region has no available normal
 targets, measured locations below the repeat ceiling can receive regional rechecks.
 This does not force expansion through failures or assume a symmetric field.
 Constraints relax when there are no alternatives, so absolute unpredictability is
-not guaranteed. Center/peripheral alternation and exposure remain unchanged.
-These changes cannot verify gaze or correct historical results affected by eye movements.
+not guaranteed. Center/off-center alternation and exposure remain unchanged.
+These changes affect target selection; historical results retain their original conditions.
 
-Version 8 also reserves two randomized slots per 20 peripheral trials for probes
+Version 8 also reserves two randomized slots per 20 off-center trials for probes
 beyond locations with at least two attempts and zero successes, when candidates
 exist. Probes search outward in those directions: 75% prefer positions within four
 grid steps of a failed location; the remaining searches may span the screen in
@@ -382,7 +426,7 @@ For direct launch without the menu:
 .\.venv\Scripts\python.exe visual_game.py --no-menu --expansion-pace fast --sampling-preference balanced
 ```
 
-Choose **Previous runs: continue, extend, or fill gaps** to browse saved sessions.
+Choose **Saved runs** to browse saved sessions.
 Click a run (or use Up/Down or the mouse wheel), then choose:
 
 - **Continue:** finish the remaining questions with the saved settings.
@@ -425,10 +469,10 @@ For direct command-line runs, add `--no-menu --skip-practice` to use a fixed
 The selected duration is shown before measurement and saved with the session,
 along with a flag recording that practice was skipped. Resume retains those settings;
 skip/exposure flags are for new sessions only. Without the menu, omitting
-`--skip-practice` starts peripheral calibration. The menu is not shown when resuming a session or
+`--skip-practice` starts off-center calibration. The menu is not shown when resuming a session or
 regenerating a report.
 
-Default sessions start close to fixation and expand after successful answers. For a
+Default sessions start close to the center and expand after successful answers. For a
 shorter exploratory run, custom spacing, or the original uniform grid:
 
 ```powershell
@@ -440,13 +484,13 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 
 ## Procedure
 
-1. Calibration alternates center and peripheral questions, starting at **500 ms**.
-   Peripheral flashes appear **96 pixels from fixation** in eight shuffled directions
+1. Calibration alternates center and off-center questions, starting at **500 ms**.
+   Off-center flashes appear **96 pixels from the center** in eight shuffled directions
    (reduced only if needed to fit the screen). Each search block has eight central
-   and eight peripheral questions: passing requires **7/8 central and 6/8 peripheral**.
+   and eight off-center questions: passing requires **7/8 central and 6/8 off-center**.
    Passing shortens exposure through 350, 250, and 150 ms by default; an initial failure increases
    it to 750 and then 1000 ms. The last passing duration is checked with a separate
-   **32-question confirmation block**, requiring **14/16 central and 12/16 peripheral**.
+   **32-question confirmation block**, requiring **14/16 central and 12/16 off-center**.
    Failed confirmation moves to the next longer duration and confirms again.
    With a lower Advanced calibration floor and verified software refresh cadence,
    the search also uses shorter candidates (100, 75, 50, 33, 20, and 10 ms), rounded
@@ -458,7 +502,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    refinement stops within 25 ms or two frames, whichever is larger. This avoids
    choosing an overly easy duration solely because of a coarse calibration step.
    After confirmation, new runs offer **Use this exposure** or **Fine-tune exposure**.
-   Fine tuning adds peripheral calibration blocks and a final confirmation, narrowing
+   Fine tuning adds off-center calibration blocks and a final confirmation, narrowing
    the passing/failing bracket to **5 ms or one display frame**, whichever is larger.
    It is optional and requires verified refresh synchronization and an available
    finer step above the calibration floor. Candidates always use whole display
@@ -467,12 +511,11 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    pending choice or current calibration block for continuation from Previous runs.
    Completed calibrations and their measured runs keep their existing exposure.
    If 1000 ms cannot pass, save calibration without starting measurement.
-   Keep looking at the center throughout; do not track the peripheral flashes.
    The confirmed exposure stays fixed during measurement. Calibration answers are
    excluded from heatmaps, and interrupted blocks resume without losing answers.
    This is a starting-difficulty heuristic, not a validated threshold estimator;
-   a fixed pixel distance is not a standardized visual angle, and gaze is not verified.
-   It does not guarantee success farther from fixation or assume a heatmap shape.
+   a fixed pixel distance is not a standardized visual angle.
+   It does not guarantee success farther from the center or assume a heatmap shape.
    Existing sessions retain their original calibration method; manual exposure
    via Skip practice is still available. New sessions include zero operands but
    display them as **Z**, in both practice and measurement. **The answer is chosen
@@ -482,12 +525,13 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    the other four Z slots are randomly selected. Remaining questions use randomly
    chosen nonzero operands that add to the selected total.
    `Z+Z` is excluded, so numpad 0 is never needed. Consecutive repeats remain possible.
-   Practice, central trials, and peripheral trials have separate balanced streams.
+   Practice, central trials, and off-center trials have separate balanced streams.
    This makes Z 10% of displayed operands over complete blocks. Partial blocks can
    differ. Answer totals are balanced; individual operand digits need not be.
-2. A 500 ms fixation interval precedes each question. Keep looking at the center.
-3. Measured questions strictly alternate **center, peripheral**. By default,
-   peripheral positions start at the eight neighbors of fixation on a fine lattice
+2. A configurable delay precedes each question. Auto (the default) uses twice the
+   planned exposure; Fixed uses the chosen delay in milliseconds.
+3. Measured questions strictly alternate **center, off-center**. By default,
+   off-center positions start at the eight neighbors of the center on a fine lattice
    with **32-pixel spacing**. Cardinal neighbors are 32 pixels away; diagonal ones
    are about 45 pixels away. `--spacing` changes this distance. The question stays
    inside the screen. There are no distractors.
@@ -495,7 +539,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    neighbors. Version 6 can open neighbors sooner with the local support described
    above, and stops routine repeats in settled successful areas. Locations with no
    successes in three attempts stop local expansion there. The sampler prioritizes
-   **outward exploration for 40% of peripheral trials**, **gap filling for 35%**,
+   **outward exploration for 40% of off-center trials**, **gap filling for 35%**,
    **uncertain-edge repeats for 20%**, and **interior checks for 5%**, when available.
    Gap filling samples between previously tested points in the same row or column,
    next to an observed location, normally targeting three answers per location;
@@ -508,11 +552,11 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    sharing opportunities among eight directions. Mixed results get repeat checks;
    occasional inner checks monitor consistency. Exposure stays fixed. There are
    **no random distant probes**, including when the local frontier is exhausted.
-   Ordinary frontier targets are within one lattice step of fixation or a qualifying
+   Ordinary frontier targets are within one lattice step of the center or a qualifying
    location. Accelerated discovery and beyond-failure probes use the exceptions above.
    Different directions can expand independently; no circle, oval, or other boundary
    is fitted. This bounds local expansion, not the distance between targets on
-   opposite sides of fixation (a center trial always comes between them).
+   opposite sides of the center (a center trial always comes between them).
    Locations receive at most `--repeats` answers (default 10, minimum 3).
    Older samplers stop after 24 initial failures; version 8 continues probing beyond
    failed locations. When no eligible locations or probes remain, save the partial map
@@ -522,7 +566,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
    reaching the budget does not mean that the whole screen has been mapped.
    For the older balanced screen-wide sampling, use `--sampling uniform`: `--grid`
    then controls the square grid (default 9 x 9), with a shuffled visit to each
-   peripheral region in each pass and a random position within each region.
+   off-center region in each pass and a random position within each region.
 6. Breaks occur every N measured questions (default 48; set Auto pause to 0 for none). Partial maps are generated at breaks.
    The recent central accuracy is shown to help the player decide whether to rest.
    Mistakes are recorded as data, not lost lives.
@@ -542,7 +586,7 @@ shorter exploratory run, custom spacing, or the original uniform grid:
   Esc resumes. Continue the saved run later through Previous runs.
 - **Return to main menu:** on the pause screen, click **Save and return to main
   menu** or press **M**. The current run is saved for Previous runs > Continue;
-  a peripheral question in progress counts as missed. This also works during calibration and
+  a off-center question in progress counts as missed. This also works during calibration and
   Wall Break. Quitting is available from the pause menu or main menu.
 - **H** (remappable): pause, generate the current heatmap, and open it in your browser.
 - The pause screen has clickable **Continue**, **Generate and open heatmap**, and
@@ -552,10 +596,10 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 - **Q during play, instructions, or calibration:** no quit action. On the pause
   screen, Q selects **Save and exit**; the main menu also provides **Exit**.
 - Pausing saves all completed answers. A pause (including losing focus) while a
-  peripheral question is showing or awaiting an answer records that question as
+  off-center question is showing or awaiting an answer records that question as
   missed (`outcome: "paused"`), so pausing cannot be used to see it again or to
   stall. A pause during a central question, or before the question appears,
-  restarts it with a fresh fixation interval and timer on Continue. Pauses are
+  restarts it with a fresh pre-question delay and timer on Continue. Pauses are
   logged with timestamps and the completed-trial count.
 - Heatmap generation writes both **SVG and PNG** beside the session JSON in `saves/`.
   The game minimizes to make the browser accessible and remains paused until you
@@ -565,7 +609,8 @@ shorter exploratory run, custom spacing, or the original uniform grid:
 - Default response deadline is 5 seconds from question onset (`--timeout` changes
   it). No response becomes an explicit `timeout` and counts toward coverage.
 - The question remains visible for the selected exposure even if answered early.
-  Only the first valid response is accepted.
+  Only the first valid response is accepted. In Wall Break, feedback starts immediately
+  and the question stays visible over it until the exposure ends.
 
 Each completed trial is saved immediately. An interrupted trial is not counted;
 resuming retries its scheduled position and question. Saved files in `saves/`:
@@ -604,14 +649,14 @@ for the changed question pool; previous data is never remapped or mixed in.
 
 ## Interpretation and development
 
-This is an exploratory screen-task map, not a verified gaze or clinical visual-field
-measurement. Ten answers per region are still noisy. A finer grid increases both
+This is an exploratory screen-task map; see [Help](#help) for how to interpret it.
+Ten answers per region are still noisy. A finer grid increases both
 spatial detail and the required trial count; a partial map can be saved at any time.
 Exposure and response timings are software estimates around display updates, not
 measurements of physical monitor onset. The recorded actual exposure can differ
 from the target because of frame scheduling. Accuracy combines seeing, recognizing,
-calculating, and entering the answer. Neither fixation nor physical visual angle is
-measured. A successful response pattern need not be circular. Adaptive sample counts
+calculating, and entering the answer. Physical visual angle is not measured.
+A successful response pattern need not be circular. Adaptive sample counts
 are deliberately uneven and depend on prior answers. Expansion and stopping rules
 are exploration heuristics, not statistically established boundaries. A failed
 frontier does not prove that everything beyond it is invisible. Small or disconnected
@@ -634,8 +679,9 @@ They are not part of the supported Windows/Linux/macOS application or installer.
 
 ### Interface presets and overrides
 
-Open **Customize > Interface** to choose **Standard** (the default), **Play**, or
-**Research**. These are presentation presets, separate from the test mode:
+Open **Customize > Interface** to choose the **Standard**, **Play**, or **Research**
+menu preset. The Gamer experience initially selects Play; Research selects Research.
+These menu presets are separate from the starting mode selected by the experience:
 
 | Preset | Play modes | Measurement modes | Detailed analysis | Technical settings |
 | --- | --- | --- | --- | --- |
@@ -648,8 +694,9 @@ restores access; **Use preset defaults** clears overrides. P cycles presets and
 1–4 cycle the feature overrides while the Interface tab is open. Changing a preset
 resets visibility overrides, but keeps sharing tools and live updates unchanged.
 
-Interface choices never change exposure, calibration, questions, sampling,
-selected test mode, or saved trials. A currently selected mode remains available
+Menu presets and feature overrides never change exposure, calibration, questions,
+sampling, selected test mode, or saved trials. The experience sets the starting mode
+when opening a new run. A currently selected mode remains available
 even if its group is hidden, until you explicitly choose another mode. Continue,
 Results, Customize and Exit remain accessible, including results from hidden modes.
 Technical tabs and Wall Break appearance fields follow the relevant feature groups.
@@ -665,12 +712,12 @@ immediately, is never
 larger than the screen can hold, and is a display preference only: it is not saved in
 sessions and never changes results. Use 100% to keep the pre-scaling look on a tall screen.
 
-The question size, neighbor spacing, calibration distance and fixation cross are
+The question size, neighbor spacing, calibration distance and center marker are
 measurement settings and are **never** scaled automatically, because they define what
 was tested. On screens taller than 1440 pixels the new-run setup offers
 *Use N px text* (Ctrl+U) once per screen resolution: it sets all four to the same share
 of the screen height as the defaults have on 1440p (4K: 48 px text, 48 px spacing, 144 px
-calibration distance, 8 px fixation arms). **Keep** leaves them as they are. Neither
+calibration distance, 8 px center marker arms). **Keep** leaves them as they are. Neither
 choice touches saved runs, and a run changes only when you start a new one with the
 suggested sizes. Different sizes or resolutions are different setups, so such runs are
 not combined with earlier ones in results comparisons.
@@ -711,7 +758,7 @@ Select runs to compare them; **Select compatible runs** selects matching setting
 for the same player. Combined maps require compatible settings and count identical
 inherited trials from extensions/refinements once. Original saves are never changed.
 
-The report includes central/peripheral accuracy, spatial coverage, measured-cell
+The report includes central/off-center accuracy, spatial coverage, measured-cell
 heatmaps, timing flags, correct-response mean/median/90th percentile, question and
 answer difficulty with Wilson 95% intervals, Z/1 comparisons, expected-answer
 repeats, and saved Wall Break time/pause counts. Practice is excluded. Flagged timing
@@ -749,13 +796,13 @@ completion messages and does not change test settings.
 
 #### Live views and sharing
 
-The live heatmap has an **Auto zoom** checkbox. It fits the tested peripheral area
+The live heatmap has an **Auto zoom** checkbox. It fits the tested off-center area
 with a small margin and keeps the center marker visible. The view expands as new
 locations are tested; turn it off to see the full screen. Share and overlay URLs
-include this choice. With no peripheral answers yet, the full screen is shown.
+include this choice. With no off-center answers yet, the full screen is shown.
 
 The accompanying `live_current.html` follows the current run rather than the
-selected saved result. Open it (or its heatmap or stats view) before a game starts
+selected saved result. Open it (or its heatmap, stats or keypad view) before a game starts
 and leave it open: it waits and reconnects automatically when a run starts,
 including a new run. These local views need the game to use the same saves folder
 and update as answers are saved. They show the last data as disconnected when the
@@ -777,6 +824,19 @@ a URL for an OBS Browser Source at the size shown. Copied URLs always use real d
 **Copy positioning URL** uses demo data so you can place the source without playing.
 Overlays never show the player name and have a transparent background.
 
+**Keypad** adds an input overlay with **Numpad**, **Horizontal row** and **Vertical
+column** layouts. Choose **Keyboard keys** or **Numbers only**, then pick a
+highlight color or enter its six-digit hex value. Use its **Open**, **Copy** or
+**Preview** button like the other widgets. Layout, style and color stay in the
+copied URL; the suggested Browser Source size follows the layout.
+
+Each gameplay number press flashes for 300 ms, including mapped keyboard and
+controller answers and presses made before a question or after an answer. The
+overlay shows the input, not whether it was accepted or correct. Menu typing is
+excluded. These transient events go directly to the live worker without waiting
+for a save, and are not added to result files. Stale events are discarded instead
+of replaying on connection; slow or disconnected viewers never hold up play.
+
 The current-game view and the `.live-token` in the saves folder contain a local
 access token; do not share them. The results report itself remains a static
 snapshot and can be copied separately, but its local live links then need the
@@ -792,7 +852,7 @@ failures. Two observations allow two-cell steps; additional failures can allow
 three or four. Dedicated neighboring-cell repeats help trace the sides and inner
 edge of a difficult patch. New local evidence enables gradual further exploration,
 including good areas beyond failed regions. Isolated legacy outliers do not anchor
-new probes. Failed regions are task-specific results, not diagnosed blind spots.
+new probes. Failed regions describe performance on the tested task and settings.
 Resuming ordinary adaptive runs using versions 5-8 records an upgrade to v9;
 Wall Break, whole-screen sampling, and gap-filling runs keep their existing rules.
 
@@ -802,7 +862,7 @@ Wall Break, whole-screen sampling, and gap-filling runs keep their existing rule
 Auto uses twice the upcoming question's refresh-aligned planned exposure: for
 example, 150 ms gives 300 ms, and 250 ms gives 500 ms. The fixed value is retained
 but ignored in Auto. Calibration follows the same policy as its exposure changes.
-This controls the fixation period; key release, saving, feedback, and display
+This controls the pre-question delay; key release, saving, feedback, and display
 synchronization can add time after an answer. Exposure itself does not change.
 Settings persist for new games and are saved with each run. Old preferences using
 the former Fixed / 500 ms default migrate once to Auto; later explicit Fixed choices
@@ -956,4 +1016,70 @@ expand it for spacing, coverage/expansion strategy, detailed Customize controls,
 starting points, and exposure reset. Changed settings have a visible indicator.
 Back preserves edits. Ctrl+G toggles advanced settings; Ctrl+P toggles fixed exposure
 and calibration. Enter on the mode screen proceeds to setup; Enter in setup starts.
-The main menu's **Continue previous game** opens the saved-run browser.
+The main menu's **Saved runs** opens the saved-run browser. **Continue previous run**
+resumes the latest unfinished run directly when Quick continue is enabled.
+
+
+### Background progress saving
+
+During measured play, one worker thread writes copied session snapshots. A newer
+pending snapshot replaces an older pending snapshot for the same run; an active
+write finishes first. JSON and CSV keep their atomic replacement behavior. The
+game thread owns the run lock until the worker has drained and stopped.
+
+Pause, scheduled breaks, debug edits, completion and exit wait for outstanding
+writes. JSON save failures stop further queue submissions and are displayed before the
+game closes, as well as printed to the console. CSV-only failures remain warnings
+(the JSON progress is safe) and appear in the pause menu and console. Check disk space and permissions
+before reopening the last committed save. A crash or power loss can lose progress
+that was still queued. Background saving avoids waiting for disk writes between
+answers, but copying/serializing large sessions still consumes CPU time.
+
+
+### Returning to menus
+
+Returning to the main menu and selecting a saved run reuse the existing game
+window. A loading card stays visible while saves and report exports finish;
+window events continue to be processed during transition work. The menu reuses
+the last display timing information, and starting/resuming play still checks
+timing again. Only exiting the app closes the game window.
+
+
+### Pause results and continuation keys
+
+The pause menu combines heatmaps, analysis and live-view links under
+**Heatmap dashboard / Live**. The configured heatmap shortcut opens that same
+dashboard. Live-update preferences still control whether live views are enabled.
+Information screens accept Space, Enter or numpad Enter to continue. During a
+question, Space retains its separate “unsure” meaning.
+
+
+### Native controllers
+
+SDL-recognized controllers work directly on Windows, Linux and macOS alongside
+the keyboard. The first recognized controller is active; a second connected pad
+does not steal control. Disconnecting the active controller pauses play. Unsupported
+controllers may need an SDL mapping or can still use external keyboard mapping.
+
+Menu controls use physical positions: D-pad/left stick moves focus, the south
+button (A/Cross) selects, east (B/Circle) goes back, and shoulder buttons switch
+tabs or page saved runs. Selecting an editable field opens an on-screen keyboard.
+Its Start button applies text; Back cancels. Keyboard and mouse still work.
+On information screens, south continues, D-pad scrolls, and north toggles the
+intro checkbox. Start pauses play and resumes from the pause menu.
+
+Customize > Controls > Controller bindings changes direct answers 1–9 and Unsure.
+Select an action, then press a button or trigger. Assigning an occupied button
+swaps the two actions. Back/Select cancels capture. Apply in both the binding
+screen and Customize to save; Cancel keeps previous bindings. Bindings use SDL's
+logical button positions and persist across devices and restarts. Reset all
+settings also resets controller bindings.
+
+Defaults: 1–4 use south/east/west/north; 5–6 use left/right shoulder;
+7–8 use left/right trigger; 9 uses left-stick click; Unsure uses right-stick click.
+Start is reserved for pause, Back/Select for the heatmap dashboard. Inputs fire
+once per press; triggers use separate press/release thresholds. All answer buttons
+must be released before the next stimulus. Raw results record input source,
+controller name and the active answer bindings; dashboard question history shows
+input source. Controller mapping familiarity can affect response times, so compare
+input methods with care. Physical-device testing on each OS is still recommended.

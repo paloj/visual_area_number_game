@@ -72,6 +72,9 @@ class Display:
         self.digit_keys = {getattr(pygame, f'K_{n}'): n for n in range(10)}
         self.digit_keys.update({getattr(pygame, f'K_KP{n}'): n for n in range(10)})
         pygame.mouse.set_visible(False)
+        from input_actions import InputActions
+        self.inputs=InputActions(pygame)
+        self.input_context="info"
 
     def set_ui_scale(self,setting):
         """Size menu text and layout for this screen; stimulus sizes are never touched."""
@@ -97,10 +100,24 @@ class Display:
         action = self.action_for_key(key)
         return int(action.split('_')[1]) if action and action.startswith('answer_') else None
 
-    def events(self):
+    def menu_events(self,menu,calibration=False):
+        from controller_navigation import menu_events
+        return menu_events(self,menu,self.events(context='menu') if calibration else None)
+
+    def events(self,context=None):
         pg = self.pg
-        events = pg.event.get()
+        context=context or self.input_context
+        events = self.inputs.events(pg.event.get(),context,self.key_bindings)
+        publish=getattr(self,'keypad_publish',None) if context=='game' else None
         for event in events:
+            action=getattr(event,'input_action',None)
+            if publish and event.type==pg.KEYDOWN and not getattr(event,'repeat',False):
+                number=int(action.split('_')[1]) if action and action.startswith('answer_') else self.answer_for_key(event.key)
+                if number is not None:publish(number)
+            if getattr(event,'input_source',None)=='controller':
+                if action in ('disconnect','pause','heatmap'):
+                    raise PauseGame(open_report=action=='heatmap')
+                if action=='toggle':event.key=pg.K_i
             if event.type==pg.KEYDOWN and event.key==pg.K_ESCAPE and (self.calibration_active or self.intro_active):
                 raise ReturnToMenu
             if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key==pg.K_ESCAPE):
@@ -135,31 +152,41 @@ class Display:
                 self.wall_cache=(key,self.screen.copy())
             self.screen.blit(self.wall_cache[1],(0,0))
 
-    def wall_feedback(self,row):
+    def draw_wall_feedback(self,row,progress,old_board=False):
         undo=row.get('wall_undo_cell')
-        if row['kind']!='peripheral' and undo is None:return
         x,y=row['x'],row['y']
         if undo is not None:
             columns,rows=layout(self.wall_session);r,c=divmod(undo,columns)
             x=round(self.width/2+(c-columns//2)*self.wall_session['spacing'])
             y=round(self.height/2+(r-rows//2)*self.wall_session['spacing'])
+        size=self.wall_session['spacing']-4
+        if row['correct'] and row.get('wall_broke',True):
+            if old_board:
+                box=self.pg.Rect(0,0,size,size);box.center=(x,y)
+                self.pg.draw.rect(self.screen,rgb(self.advanced['background_hex']),box)
+            for dx,dy in ((-1,-1),(-1,1),(1,-1),(1,1)):
+                fragment=max(1,round(size/2*(1-progress)))
+                box=self.pg.Rect(0,0,fragment,fragment)
+                box.center=(x+dx*size*(.25+progress*.35),y+dy*size*(.25+progress*.35))
+                self.pg.draw.rect(self.screen,(65,180,147),box,border_radius=2)
+        else:
+            box=self.pg.Rect(0,0,size,size);box.center=(x,y)
+            color=(65,180,147) if row['correct'] else (255,185,80) if undo is not None else (202,105,90)
+            self.pg.draw.rect(self.screen,color,box,2,border_radius=3)
+            if old_board and row.get('feedback_hits'):
+                from wall_break import draw_cracks
+                draw_cracks(self.pg,self.screen,box,row['feedback_hits'],
+                            rgb(self.advanced['wall_crack_hex']),self.advanced.get('wall_crack_opacity',100))
+
+    def wall_feedback(self,row):
+        if row['kind']!='peripheral' and row.get('wall_undo_cell') is None:return
         start=time.perf_counter()
         try:
             while time.perf_counter()-start<.18:
                 self.events()
                 progress=min(1,(time.perf_counter()-start)/.18)
                 self.trial_background('measurement');self.fixation()
-                size=self.wall_session['spacing']-4
-                if row['correct'] and row.get('wall_broke',True):
-                    for dx,dy in ((-1,-1),(-1,1),(1,-1),(1,1)):
-                        fragment=max(1,round(size/2*(1-progress)))
-                        box=self.pg.Rect(0,0,fragment,fragment)
-                        box.center=(x+dx*size*(.25+progress*.35),y+dy*size*(.25+progress*.35))
-                        self.pg.draw.rect(self.screen,(65,180,147),box,border_radius=2)
-                else:
-                    box=self.pg.Rect(0,0,size,size);box.center=(x,y)
-                    color=(65,180,147) if row['correct'] else (255,185,80) if undo is not None else (202,105,90)
-                    self.pg.draw.rect(self.screen,color,box,2,border_radius=3)
+                self.draw_wall_feedback(row,progress)
                 self.pg.display.flip();self.clock.tick(120)
         except PauseGame as pause:
             if self.on_pause is not None:self.on_pause(pause.open_report)
@@ -183,7 +210,7 @@ class Display:
         stamps=[]
         self.clear();self.fixation()
         for _ in range(70):
-            for event in self.pg.event.get():
+            for event in self.inputs.events(self.pg.event.get(),'info',self.key_bindings):
                 if event.type==self.pg.KEYDOWN and event.key==self.pg.K_ESCAPE and (self.calibration_active or self.intro_active):
                     raise ReturnToMenu
                 if event.type==self.pg.QUIT or (event.type==self.pg.KEYDOWN and event.key==self.pg.K_ESCAPE):
@@ -204,7 +231,7 @@ class Display:
         while True:
             self.events()
             pressed=self.pg.key.get_pressed()
-            if not any(pressed[key] for key in self.release_key_codes):
+            if not any(pressed[key] for key in self.release_key_codes) and not self.inputs.pressed():
                 return
             self.clock.tick(240)
 
@@ -229,16 +256,14 @@ class Display:
 
     def _message(self, lines):
         self.release_keys()
-        self.clear()
-        for i, line in enumerate(lines):
-            surface = self.ui_font.render(line, True, (225, 232, 243))
-            self.screen.blit(surface, surface.get_rect(
-                center=(self.width // 2, self.height // 2 + (i-len(lines)/2)*self.px(34))))
+        from info_views import draw_information
+        from menu_theme import card
+        offset=draw_information(self,lines)
         pg=self.pg
         intro_path=getattr(self,'intro_preferences_path',None)
         checkbox=pg.Rect(self.px(20),self.height-self.px(50),self.width-self.px(40),self.px(36))
         def draw_checkbox():
-            pg.draw.rect(self.screen,rgb(self.advanced['background_hex']),checkbox)
+            card(self,checkbox)
             checked=not self.app_settings.get('show_intro',True)
             text=('[x] ' if checked else '[ ] ')+"Don't show again   [I]  (restore in Customize > Interface)"
             self.screen.blit(self.small_font.render(text,True,(225,232,243)),checkbox.topleft)
@@ -251,6 +276,11 @@ class Display:
             pg.display.flip()
             while True:
                 for e in self.events():
+                    if e.type==pg.MOUSEWHEEL or (e.type==pg.KEYDOWN and e.key in (pg.K_UP,pg.K_DOWN)):
+                        delta=-e.y if e.type==pg.MOUSEWHEEL else (-1 if e.key==pg.K_UP else 1)
+                        offset=draw_information(self,lines,offset+delta*self.px(56))
+                        if intro_path is not None:draw_checkbox()
+                        pg.display.flip()
                     if intro_path is not None and ((e.type==pg.KEYDOWN and e.key==pg.K_i) or
                             (e.type==pg.MOUSEBUTTONDOWN and e.button==1 and checkbox.collidepoint(e.pos))):
                         from player_settings import load_preferences, save_preferences
@@ -259,7 +289,7 @@ class Display:
                         save_preferences(intro_path,prefs.get('name','player'),prefs,
                                          prefs.get('key_bindings'),self.app_settings)
                         draw_checkbox()
-                    if e.type==pg.KEYDOWN and e.key==pg.K_SPACE:
+                    if e.type==pg.KEYDOWN and e.key in (pg.K_SPACE,pg.K_RETURN,pg.K_KP_ENTER):
                         self.release_keys()
                         return
                 self.clock.tick(120)
@@ -270,7 +300,10 @@ class Display:
         self.flush_deferred_pause()
         while True:
             try:
-                return self._trial(target, exposure_ms, timeout_ms, phase, number)
+                previous_context=self.input_context
+                self.input_context='game'
+                try:return self._trial(target, exposure_ms, timeout_ms, phase, number)
+                finally:self.input_context=previous_context
             except PauseGame as pause:
                 if self.on_pause is None:
                     raise
@@ -297,6 +330,18 @@ class Display:
         if target['kind']=='peripheral':self.fixation()
         self.screen.blit(text,text.get_rect(center=(target['x'],target['y'])))
         stimulus=self.screen.copy()
+        feedback_rows={}
+        if self.wall_session is not None and phase=='measurement':
+            from wall_break import annotate_result
+            for correct in (False,True):
+                row=dict(target,correct=correct)
+                annotate_result(self.wall_session,row)
+                if correct and row.get('wall_broke') is False:
+                    from wall_break import board_details
+                    damage=board_details(self.wall_session,include_damage=True)[5]
+                    row['feedback_hits']=damage.get(row['cell'],0)+1
+                if row['kind']=='peripheral' or row.get('wall_undo_cell') is not None:
+                    feedback_rows[correct]=row
         self.release_keys()
         self.screen.blit(blank,(0,0))
         pg.display.flip()
@@ -315,8 +360,10 @@ class Display:
         pg.display.flip()
         onset = time.perf_counter()
         response, outcome, rt = None, None, None
+        response_source=None;response_controller=None
         actual = None
         intervals=[];previous=onset;presented=0
+        feedback=None;feedback_start=None
         while True:
             now = time.perf_counter()
             elapsed = (now-onset)*1000
@@ -324,7 +371,7 @@ class Display:
                 events = self.events()
             except PauseGame as pause:
                 # Restarting would show the peripheral question again.
-                if target['kind'] != 'peripheral':
+                if target['kind'] != 'peripheral' and outcome is None:
                     raise
                 self.deferred_pause = pause
                 events = []
@@ -338,30 +385,53 @@ class Display:
                     continue
                 if elapsed >= timeout_ms:
                     continue
-                response = self.answer_for_key(event.key)
+                action=getattr(event,'input_action',None)
+                response=int(action.split('_')[1]) if action and action.startswith('answer_') else self.answer_for_key(event.key)
                 if response is not None:
                     outcome = "answer"
                 elif event.key == pg.K_SPACE:
                     outcome = "unsure"
                 else:
                     continue
+                response_source=getattr(event,'input_source','keyboard')
+                response_controller=getattr(event,'controller_name',None)
                 rt = (time.perf_counter()-onset)*1000
+                feedback=feedback_rows.get(outcome=='answer' and response==question_answer(target))
+                if feedback is not None:feedback_start=time.perf_counter()
             if outcome is None and elapsed >= timeout_ms:
                 outcome, rt = "timeout", timeout_ms
+            feedback_active=feedback_start is not None and now-feedback_start<.18
             if actual is None:
                 if frames:
                     presented+=1
-                    self.screen.blit(blank if presented==frames else stimulus,(0,0))
+                    showing_stimulus=presented!=frames
+                    self.screen.blit(stimulus if showing_stimulus else blank,(0,0))
+                    if feedback is not None:
+                        self.draw_wall_feedback(feedback,min(1,(time.perf_counter()-feedback_start)/.18),old_board=True)
+                        if showing_stimulus:self.screen.blit(text,text.get_rect(center=(target['x'],target['y'])))
                     pg.display.flip()
                     now=time.perf_counter();intervals.append((now-previous)*1000);previous=now
                     if presented==frames:actual=(now-onset)*1000
                 elif elapsed>=plan['planned_exposure_ms']:
-                    self.screen.blit(blank,(0,0));pg.display.flip()
+                    self.screen.blit(blank,(0,0))
+                    if feedback is not None:self.draw_wall_feedback(feedback,min(1,(time.perf_counter()-feedback_start)/.18),old_board=True)
+                    pg.display.flip()
                     actual=(time.perf_counter()-onset)*1000
+                elif feedback_active:
+                    self.screen.blit(stimulus,(0,0))
+                    self.draw_wall_feedback(feedback,min(1,(time.perf_counter()-feedback_start)/.18),old_board=True)
+                    self.screen.blit(text,text.get_rect(center=(target['x'],target['y'])))
+                    pg.display.flip()
+            elif feedback_active:
+                self.screen.blit(blank,(0,0))
+                self.draw_wall_feedback(feedback,min(1,(time.perf_counter()-feedback_start)/.18),old_board=True)
+                pg.display.flip()
             # Keep exposure fixed even if the player answers early.
-            if actual is not None and outcome is not None:
+            if actual is not None and outcome is not None and not feedback_active:
                 break
-            if not frames or actual is not None:self.clock.tick(1000)
+            # Animation pacing must never slow the exposure-off deadline check.
+            if feedback_active and actual is not None:self.clock.tick(120)
+            elif not frames or actual is not None:self.clock.tick(1000)
         quality=trial_quality(self.timing,intervals,frames,actual,plan['planned_exposure_ms'],
                               (onset-pre_onset)*1000 if pre_onset else None,
                               strict=self.advanced.get('timing_check')=='strict')
@@ -372,12 +442,50 @@ class Display:
                     input_poll_bound_ms=self.timing.get('frame_ms') if frames else None,
                     question_text=shown_question,rendered_font_size=(self._fitted_font_size if spacing and self.advanced.get('fit_text_to_square') else self.advanced['font_size']),pre_question_delay_ms=delay_ms,
                     delay_mode=self.advanced.get('delay_mode','auto'),
+                    input_source=response_source,controller_name=response_controller,
+                    controller_bindings=dict(self.inputs.bindings) if response_source=='controller' else None,
                     actual_exposure_ms=round(actual, 3), response=response,
                     outcome=outcome, correct=outcome == "answer" and
                     response == question_answer(target), response_ms=round(rt, 3))
 
+    def loading(self, detail):
+        from menu_theme import BG,TEAL,MUTED,card
+        self.screen.fill(BG)
+        width=min(self.px(720),self.width-self.px(40))
+        box=self.pg.Rect((self.width-width)//2,self.height//2-self.px(70),width,self.px(140))
+        card(self,box)
+        self.screen.blit(self.title_font.render('Please wait',True,TEAL),(box.x+self.px(24),box.y+self.px(24)))
+        self.screen.blit(self.ui_font.render(detail,True,MUTED),(box.x+self.px(24),box.y+self.px(76)))
+        self.pg.display.flip()
+
+    def loading_task(self,detail,action):
+        """Keep SDL on the main thread while non-graphical transition work finishes."""
+        from concurrent.futures import ThreadPoolExecutor
+        from contextvars import copy_context
+        self.loading(detail)
+        context=copy_context()
+        with ThreadPoolExecutor(max_workers=1,thread_name_prefix='menu-transition') as pool:
+            task=pool.submit(context.run,action)
+            while not task.done():
+                for event in self.inputs.events(self.pg.event.get(),'info',self.key_bindings):
+                    if event.type==self.pg.QUIT:self.transition_quit=True
+                self.loading(detail)
+                self.clock.tick(30)
+            return task.result()
+
+    def prepare_menu(self):
+        self.on_pause=None;self.deferred_pause=None
+        self.wall_session=None;self.wall_cache=None;self.wall_timer=None
+        self.live_dashboard_url=None
+        self.keypad_publish=None
+        self.calibration_active=False;self.intro_active=False
+        self.pg.event.clear()
+        self.inputs.reset_state()
+        self.pg.mouse.set_visible(True)
+
     def close(self):
         self.pg.mouse.set_visible(True)
+        self.inputs.close()
         self.pg.quit()
 
 
@@ -392,10 +500,10 @@ def practice(display, session, path):
                 if r["phase"] == "practice" and r["exposure_ms"] == duration]
         if len(rows) < PRACTICE_COUNT:
             display.message([f"Central practice: {duration} ms exposure",
-                             "Keep looking at the center. Answer with 0-9. Z means zero.",
+                             "Answer with 0-9. Z means zero.",
                              "Space = couldn't tell. Esc = save and return to menu. "
                              f"{key_label(getattr(display,'key_bindings',DEFAULT_KEY_BINDINGS),'pause')} = pause.",
-                             "Press Space to begin."])
+                             "Press Space or Enter to begin."])
         while len(rows) < PRACTICE_COUNT:
             practice_index=sum(t['phase']=='practice' for t in session['trials'])
             a, b = session_question(session,rng,practice_index,'practice')
@@ -420,13 +528,13 @@ def practice(display, session, path):
         save_session(path, session)
         display.message(["Practice did not reach 9/10 correct at 1000 ms.",
                          "No measured test has started. Results have been saved.",
-                         "Start a new session to try again. Press Space to exit."])
+                         "Start a new session to try again. Press Space or Enter to exit."])
         return False
     save_session(path, session)
     from player_settings import remember_calibrated_exposure
     if not remember_calibrated_exposure(display,session,path):
         display.message(['Monitor could not be identified; calibration cannot be saved as a default.',
-                         'Press Space to continue.'])
+                         'Press Space or Enter to continue.'])
     return True
 
 
@@ -455,25 +563,39 @@ def record_display_check(display,session,path):
 
 
 def run(args):
-    while True:
-        action=_run_once(args)
-        if action=='selected_run':continue
-        if action!='main_menu':return
-        args.resume=None;args.extend=0;args.fill_gaps=None;args.fill_gaps_latest=False;args.starting_point=None
-        args.report=None;args.no_menu=False
+    try:
+        while True:
+            action=_run_once(args)
+            display=getattr(args,'_shared_display',None)
+            if display is not None and getattr(display,'transition_quit',False):return
+            if action=='selected_run':continue
+            if action!='main_menu':return
+            args.resume=None;args.extend=0;args.fill_gaps=None;args.fill_gaps_latest=False;args.starting_point=None
+            args.report=None;args.no_menu=False
+    finally:
+        display=getattr(args,'_shared_display',None)
+        if display is not None:
+            args._shared_display=None
+            display.close()
 
 
-def finish_run(display,session,path,wall_timer,current_live,already_failing=False):
+def finish_run(display,session,path,wall_timer,current_live,already_failing=False,keep_display=False):
     """Release resources even if saving fails; reports use committed results only."""
     failure=None
+    if display:display.keypad_publish=None
     def attempt(label,action):
         nonlocal failure
-        try:action()
+        try:
+            if keep_display and hasattr(type(display),'loading_task') and not label.startswith('Could not display'):
+                display.loading_task('Saving progress and returning to menu...',action)
+            else:action()
         except Exception as error:
             print(label,error)
             if failure is None:failure=error
+    from background_save import flush_saves
+    if wall_timer:attempt('Could not stop play timer:',wall_timer.stop)
+    attempt('Could not finish saving progress:',flush_saves)
     if wall_timer:
-        attempt('Could not stop play timer:',wall_timer.stop)
         if session and path:attempt('Could not save final progress:',lambda:save_session(path,session))
     if current_live:
         attempt('Could not stop current live worker:',current_live.terminate)
@@ -482,7 +604,15 @@ def finish_run(display,session,path,wall_timer,current_live,already_failing=Fals
             if current_live.is_alive():
                 current_live.kill();current_live.join(timeout=5)
         attempt('Could not finish live worker shutdown:',finish_worker)
-    if display:attempt('Could not close display:',display.close)
+        from live_keypad import release_channel
+        release_channel(current_live)
+    if failure is not None and display:
+        attempt('Could not display save error:',lambda:display.message(['Saving failed',str(failure),'Latest progress may not be saved. Check disk space and folder permissions.','Press Space or Enter to close.']))
+    if display and (not keep_display or failure is not None):
+        try:display.close()
+        except Exception as error:
+            print('Could not close display:',error)
+            if failure is None:failure=error
     if failure is not None:
         if not already_failing:raise failure
         return
@@ -494,12 +624,15 @@ def finish_run(display,session,path,wall_timer,current_live,already_failing=Fals
         return
     print('Session:',Path(path).resolve())
     try:
-        svg,png=export_heatmaps(path,committed)
+        svg,png=(display.loading_task('Updating heatmaps...',lambda:export_heatmaps(path,committed))
+                 if keep_display and hasattr(type(display),'loading_task') else export_heatmaps(path,committed))
         print('Heatmap:',svg.resolve());print('PNG:',png.resolve())
     except Exception as error:print('Could not export heatmaps; saved progress remains available:',error)
     try:
         from results_analysis import write_dashboard
-        write_dashboard(Path(path).parent,selected_run=path,live_url=getattr(display,'live_dashboard_url',None))
+        report=lambda:write_dashboard(Path(path).parent,selected_run=path,live_url=getattr(display,'live_dashboard_url',None))
+        if keep_display and hasattr(type(display),'loading_task'):display.loading_task('Updating results dashboard...',report)
+        else:report()
     except Exception as error:print('Could not refresh results dashboard:',error)
 
 
@@ -507,7 +640,8 @@ def _run_once(args):
     from session_lock import session_writer_scope,acquire_session_path
     with session_writer_scope():
         if args.resume:acquire_session_path(args.resume)
-        return _run_once_locked(args)
+        from background_save import saving_scope
+        with saving_scope():return _run_once_locked(args)
 
 
 def _run_once_locked(args):
@@ -558,6 +692,7 @@ def _run_once_locked(args):
     current_live=None
     live_line=''
     return_to_menu=False
+    selected_run=False
     path = Path(args.resume) if args.resume else None
     if point_path:
         stem=re.sub(r'[^A-Za-z0-9_-]','_',session.get('player','player'))[:60] or 'player'
@@ -592,9 +727,23 @@ def _run_once_locked(args):
         stem=re.sub(r'[^A-Za-z0-9_-]','_',session.get('player','player'))[:60] or 'player'
         path=Path(args.output)/(stem+'_gapfill_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.json')
     try:
-        display = Display(args.windowed, (session["width"], session["height"])
-                          if session and args.windowed else None)
+        display=getattr(args,'_shared_display',None)
+        args._shared_display=None
+        reused=display is not None
+        if display is None:
+            display=Display(args.windowed,(session['width'],session['height']) if session and args.windowed else None)
+        else:
+            if hasattr(display,'prepare_menu'):display.prepare_menu()
+            if session and args.windowed and (display.width,display.height)!=(session['width'],session['height']):
+                # Resize the existing SDL window without quitting the display subsystem.
+                flags=display.pg.SCALED if display.vsync_requested else 0
+                display.screen=display.pg.display.set_mode((session['width'],session['height']),flags,vsync=int(display.vsync_requested))
+                display.width,display.height=display.screen.get_size()
+                display.set_ui_scale('auto')
         display.key_bindings = load_key_bindings(Path(args.output)/'player_settings.json')
+        if hasattr(display,'inputs'):
+            from player_settings import load_controller_bindings
+            display.inputs.bindings=load_controller_bindings(Path(args.output)/'player_settings.json')
         if hasattr(display,'apply_app_settings'):
             display.apply_app_settings(load_app_settings(Path(args.output)/'player_settings.json'))
         if session:
@@ -614,7 +763,7 @@ def _run_once_locked(args):
                     args.exposure_ms=None;args.skip_practice=True
                 menu=StartMenu(display, args)
                 if hasattr(display,'check_timing'):
-                    menu.set_display_timing(display.check_timing())
+                    menu.set_display_timing(display.timing if reused else display.check_timing())
                 settings = menu.show()
                 args._menu_used=True
                 if settings is None:
@@ -623,7 +772,7 @@ def _run_once_locked(args):
                     setattr(args, key, value)
                 if settings.get('resume') or settings.get('fill_gaps') or settings.get('starting_point'):
                     args.skip_practice=False;args.exposure_ms=None;args.no_menu=True
-                    display.close();display=None
+                    selected_run=True
                     return 'selected_run'
             advanced=validate_advanced(getattr(args,'advanced',DEFAULTS))
             if hasattr(display,'configure'):display.configure(advanced)
@@ -683,6 +832,7 @@ def _run_once_locked(args):
         app_settings=load_app_settings(Path(args.output)/'player_settings.json')
         display.app_settings=app_settings
         display.live_features_enabled=live_features_active(app_settings)
+        display.keypad_publish=None
         live_line=live_features_status(app_settings)
         if not display.live_features_enabled:
             stop_live_dashboards()
@@ -694,6 +844,8 @@ def _run_once_locked(args):
                 print('Current live dashboard error:',error)
             live_url=restore_live_dashboard(path)
             if live_url:display.live_dashboard_url=live_url
+            from live_keypad import publisher
+            display.keypad_publish=publisher(path)
         if session.get('sampling')=='wall_break':
             from wall_timer import WallPlayTimer
             wall_timer=WallPlayTimer(session)
@@ -746,7 +898,7 @@ def _run_once_locked(args):
         elif session.get('sampling')=='adaptive':
             description=f'Starting {session["spacing"]} pixels from center, then expanding after successes.'
         elif session.get('sampling')=='whole_screen':
-            description=f'Whole screen: {session["screen_plan"]["planned_locations"]} peripheral locations.'
+            description=f'Whole screen: {session["screen_plan"]["planned_locations"]} off-center locations.'
         else:
             description=f'{session["grid"]} x {session["grid"]} grid.'
         exposure_known=session.get('exposure_ms') is not None
@@ -760,9 +912,17 @@ def _run_once_locked(args):
         else:
             breaks=f'; break every {auto_pause_every}' if auto_pause_every else ''
             point_budget=session.get('starting_point',{}).get('base_question_budget')
-            budget_line=(f'Up to {point_budget} additional questions, alternating center and peripheral{breaks}.'
+            budget_line=(f'Up to {point_budget} additional questions, alternating center and off-center{breaks}.'
                          if point_budget is not None else
-                         f'Up to {trial_budget(session)} questions, alternating center and peripheral{breaks}.')
+                         f'Up to {trial_budget(session)} questions, alternating center and off-center{breaks}.')
+        controller_lines=[]
+        inputs=getattr(display,'inputs',None)
+        if inputs is not None and inputs.active is not None:
+            from input_actions import LABELS
+            controller_lines=['Controller: '+inputs.name,
+                'Answers: '+', '.join(f'{n} = {LABELS.get(inputs.bindings[f"answer_{n}"],inputs.bindings[f"answer_{n}"])}' for n in range(1,10)),
+                'Unsure: '+LABELS.get(inputs.bindings['unsure'],inputs.bindings['unsure'])+'. Start pauses; Back / Select opens the dashboard.',
+                'South confirms menus; East goes back; shoulder buttons change tabs.']
         show_intro(display,[
             'Visual area number game',
             timing_note,
@@ -773,11 +933,11 @@ def _run_once_locked(args):
             description,
             budget_line,
             '',
-            'Keep your eyes on the center, including for peripheral questions.',
             f'Answer with 0-9. {zero_note} Space = couldn\'t tell.',
             '',
             f'{pause_key} pauses (also automatic when you switch away). {heatmap_key} opens the heatmap. Esc returns to the menu.',
-            'Press Space to begin or resume.'],Path(args.output)/'player_settings.json')
+            *controller_lines,
+            'Press Space or Enter (controller South) to begin or resume.'],Path(args.output)/'player_settings.json')
         if session["exposure_ms"] is None and not practice(display, session, path):
             return
         display.calibration_active=False
@@ -794,19 +954,23 @@ def _run_once_locked(args):
         start = len(measured_trials(session))
         break_origin=session.get('starting_point',{}).get('question',0)
         no_success = False
+        from background_save import enqueue_session,check_saves
         for index in (count(start) if wall else range(start, trial_budget(session))):
+            check_saves()
             if auto_pause_every and index > start and (index-break_origin) % auto_pause_every == 0:
+                from background_save import flush_saves
                 if wall_timer:
                     wall_timer.pause('scheduled_break')
                     save_session(path,session)
+                flush_saves()
                 write_heatmap(path, session)
                 recent_center = [r for r in measured_trials(session)[-auto_pause_every:] if r["kind"] == "center"]
                 acc = sum(r["correct"] for r in recent_center) / len(recent_center)
                 display.message([f'Break: {progress_text(session)}.',
                                  f'Recent center accuracy: {acc:.0%}.',
-                                 "Consider a longer break if keeping focus is difficult." if acc < .8 else "Rest your eyes before continuing.",
+                                 "Consider a longer break if keeping focus is difficult." if acc < .8 else "Take a break before continuing.",
                                  "Progress and a partial heatmap are saved.",
-                                 "Press Space when ready, or P for the pause menu."])
+                                 "Press Space or Enter when ready, or P for the pause menu."])
                 if wall_timer:wall_timer.start()
             if (adaptive or wall) and index == len(session["schedule"]):
                 if wall:
@@ -818,7 +982,7 @@ def _run_once_locked(args):
                                          if r["kind"] == "peripheral")
                     break
                 session["schedule"].extend(pair)
-                save_session(path, session)  # Preserve the next pair across interruption.
+                enqueue_session(path, session)  # Pause/exit flush the pending schedule snapshot.
             if session.get('advanced',{}).get('operations','+')!='+':
                 session['schedule'][index].update(session_problem(session,random.Random(),index//2,session['schedule'][index]['kind']))
             row = display.trial(session["schedule"][index], session["exposure_ms"],
@@ -827,14 +991,18 @@ def _run_once_locked(args):
                 from wall_break import annotate_result,repair_pending_target
                 annotate_result(session,row)
             session["trials"].append(row)
+            if wall and row['outcome'] in ('answer','unsure') and hasattr(display,'trial_background'):
+                display.trial_background('measurement');display.fixation();display.pg.display.flip()
             if wall:repair_pending_target(session)
             finished=wall and row['kind']=='peripheral' and row['correct'] and board_complete(session)
             if finished:session['status']='complete'
             if wall_timer:
                 if finished:wall_timer.stop()
                 else:wall_timer.checkpoint()
-            save_session(path, session)
-            if wall and hasattr(display,'wall_feedback'):display.wall_feedback(row)
+            # Timeout/interrupt feedback has no input-loop animation. Present it
+            # before synchronous JSON/CSV writes can block on slow storage.
+            if wall and row['outcome'] not in ('answer','unsure') and hasattr(display,'wall_feedback'):display.wall_feedback(row)
+            enqueue_session(path, session)
             if finished:break
             from timing import check_persistent_timing
             check_persistent_timing(display,session,path)
@@ -843,26 +1011,30 @@ def _run_once_locked(args):
         save_session(path, session)
         write_heatmap(path, session)
         if no_success:
-            display.message(["No peripheral successes in 24 nearby attempts. Results saved.",
+            display.message(["No off-center successes in 24 nearby attempts. Results saved.",
                              "The transition is not resolved with these settings.",
                              "Try a new session with closer spacing or a different exposure setup.",
-                             "Press Space to exit."])
+                             "Press Space or Enter to exit."])
         else:
             from wall_timer import play_stats_text
             display.message(["Board cleared! Results and heatmap saved." if wall else "Session complete. Results and heatmap saved.",
                              *([play_stats_text(session)] if wall else []),
-                             "Press Space to return to the main menu." if wall else "Press Space to exit."])
+                             "Press Space or Enter to return to the main menu." if wall else "Press Space or Enter to exit."])
             if wall:return_to_menu=True
     except QuitGame as error:
         if wall_timer:wall_timer.stop()
         return_to_menu=isinstance(error,ReturnToMenu)
+        if return_to_menu and hasattr(display,'loading'):display.loading('Saving progress and returning to menu...')
         if session and path:
             if session["status"] not in ("complete", "practice_incomplete", "no_peripheral_success"):
                 session["status"] = "paused"
             save_session(path, session)
     finally:
         import sys
-        finish_run(display,session,path,wall_timer,current_live,already_failing=sys.exc_info()[0] is not None)
+        failing=sys.exc_info()[0] is not None
+        keep=not failing and (return_to_menu or selected_run)
+        finish_run(display,session,path,wall_timer,current_live,already_failing=failing,keep_display=keep)
+        if keep:args._shared_display=display
     if return_to_menu:return 'main_menu'
 
 
@@ -871,8 +1043,8 @@ def main():
     parser.add_argument("--name", default="player")
     parser.add_argument("--grid", type=int, default=9, help="Uniform mode only: odd grid size, default 9")
     parser.add_argument("--repeats", type=int, default=10, help="Maximum answers per location (minimum 3 in adaptive mode)")
-    parser.add_argument("--sampling", choices=("adaptive", "whole_screen", "uniform", "wall_break"), default="adaptive",
-                        help="Adaptive expansion (default), budget-aware whole screen, or legacy uniform grid")
+    parser.add_argument("--sampling", choices=("adaptive", "whole_screen", "uniform", "wall_break"), default=None,
+                        help="Starting mode override; menu default follows Gamer / Research (adaptive with --no-menu)")
     parser.add_argument("--spacing", type=int, default=32, help="Pixels between adaptive sampling locations (default 32)")
     parser.add_argument("--questions", type=int, default=1600, help="Even measured-question budget including center trials (except legacy uniform mode)")
     parser.add_argument('--sampling-preference',choices=('coverage','balanced','repeats'),default='balanced')
@@ -892,6 +1064,8 @@ def main():
     parser.add_argument("--fill-gaps-latest",action="store_true",help="Fill gaps in the latest adaptive session, preserving its exposure")
     parser.add_argument("--report", type=Path, help="Generate an SVG from a new-format JSON session without opening the game")
     args = parser.parse_args()
+    args.sampling_explicit=args.sampling is not None
+    args.sampling=args.sampling or 'adaptive'
     if args.extend and (not args.resume or args.extend<2 or args.extend%2):
         parser.error('--extend requires --resume and a positive even number of additional questions')
     if sum(bool(v) for v in (args.resume,args.fill_gaps,args.fill_gaps_latest,args.report))>1:

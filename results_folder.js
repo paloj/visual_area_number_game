@@ -139,6 +139,7 @@ function browserRun(s,file){
             rt:r.response_ms??null,exposure:r.actual_exposure_ms??null,reliable:r.timing_reliable??null,operation:op,
 
             question:operand(r.a)+({'+':'+','-':'\u2212','*':'\u00d7','/':'÷'}[op])+operand(r.b),answer,response:r.response??null,
+            input_source:Object.hasOwn(r,'input_source')?r.input_source:'unknown',controller_name:r.controller_name??null,
 
             zero:r.a===0||r.b===0,one:r.a===1||r.b===1});
 

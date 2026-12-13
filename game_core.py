@@ -31,7 +31,7 @@ FIELDS = ["trial", "phase", "kind", "cell", "x", "y", "a", "b", "operation", "sa
           "correct", "response_ms", "planned_exposure_ms", "exposure_frames", "software_exposure_ms",
           "timing_mode", "timing_reliable", "timing_flags", "max_present_interval_ms", "onset_interval_ms",
           "display_check_index", "input_poll_bound_ms", "calibration_block", "calibration_slot", "calibration_accepted", "calibration_exclusion",
-          "wall_undo_cell", "wall_retargeted_from"]
+          "wall_undo_cell", "wall_retargeted_from", "input_source", "controller_name", "controller_bindings"]
 
 
 def question(rng, allow_zero=False):
@@ -207,13 +207,13 @@ def progress_text(session):
 
 def adaptive_layout(width, height, text_width, text_height, spacing):
     if spacing < max(text_width / 2, text_height / 2) + 8:
-        raise ValueError("Spacing is too small to separate the question from fixation")
+        raise ValueError("Spacing is too small to separate the question from the center marker")
     columns = int((width-text_width-16) // spacing) + 1
     rows = int((height-text_height-16) // spacing) + 1
     columns -= 1 - columns % 2
     rows -= 1 - rows % 2
     if min(columns, rows) < 3:
-        raise ValueError("Window is too small for peripheral sampling")
+        raise ValueError("Window is too small for off-center sampling")
     return dict(columns=columns, rows=rows, spacing=spacing,
                 grid_left=width/2-columns*spacing/2,
                 grid_top=height/2-rows*spacing/2)
@@ -581,6 +581,14 @@ _csv_failures=set()
 
 
 def save_session(path, session):
+    # Barrier for pause, calibration, reports, debug edits and shutdown. An older
+    # queued snapshot must never overwrite this newer synchronous commit.
+    from background_save import flush_saves
+    flush_saves()
+    return _write_session(path,session)
+
+
+def _write_session(path, session):
     """Commit authoritative JSON; a failed derived CSV must not discard progress."""
     import tempfile
     from session_lock import acquire_session_path
@@ -771,7 +779,7 @@ def write_heatmap(path, session):
     center = stats[middle]
     baseline = f'{center["accuracy"]:.0%}' if center["n"] else "—"
     parts.append(f'<text x="28" y="{bottom+58}" font-size="14">Center baseline: {baseline} across {center["n"]} answers. Gray: no estimate. * fewer than 10 answers. Practice excluded.</text>')
-    parts.append(f'<text x="28" y="{bottom+84}" font-size="13">Exploratory screen-region performance; gaze is not verified. Screen aspect ratio preserved; no spatial smoothing.</text>')
+    parts.append(f'<text x="28" y="{bottom+84}" font-size="13">Task performance at tested screen locations. Screen aspect ratio preserved; no spatial smoothing.</text>')
     if session.get('wall_grid_changes'):
         parts.append(f'<text x="28" y="{bottom+101}" font-size="13">Box size changed: historical positions are grouped into the current grid; some fall outside it.</text>')
     if adaptive:
@@ -801,16 +809,16 @@ def write_heatmap(path, session):
             from wall_break import board_state
             cleared,_,_=board_state(session)
             attempts=sum(r['kind']=='peripheral' for r in reported_measured_trials(session))
-            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Wall Break: {len(cleared)-1}/{columns*rows-1} squares cleared in {attempts} peripheral attempts.</text>')
+            parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Wall Break: {len(cleared)-1}/{columns*rows-1} squares cleared in {attempts} off-center attempts.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Visible-board game results; not directly comparable to hidden-grid tests. No probes beyond uncleared walls.</text>')
             from wall_timer import play_stats_text
             parts.append(f'<text x="530" y="{bottom+245}" font-size="15">{html.escape(play_stats_text(session))}</text>')
         elif session.get("adaptive_version", 1) >= 9:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Failure probes advance 2-4 grid cells; neighboring repeats trace failed-patch edges.</text>')
-            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Untested gaps remain unknown. Task-specific performance; gaze is not verified.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Untested gaps remain unknown. Accuracy reflects the task and settings used.</text>')
         elif session.get("adaptive_version", 1) >= 8:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Recent-region balancing and local spacing reduce predictable clusters; task order is randomized.</text>')
-            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Regional rechecks preserve uncertainty outside the active frontier. Gaze is not verified.</text>')
+            parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Regional rechecks preserve uncertainty outside the active frontier.</text>')
         elif session.get("adaptive_version", 1) >= 7:
             parts.append(f'<text x="530" y="{bottom+190}" font-size="15">Sustained high accuracy favors discovery with bounded two-grid-step probes from successful locations.</text>')
             parts.append(f'<text x="530" y="{bottom+220}" font-size="15">Discovery maps are coarse: gaps remain unknown. Lower accuracy restores gap and edge refinement.</text>')

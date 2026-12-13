@@ -3,6 +3,7 @@ import copy
 import json
 import random
 import uuid
+from menu_theme import BG, TEAL, card
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -66,7 +67,7 @@ def snapshot_session(session, question):
     if snapshot.get('sampling') in ('adaptive', 'wall_break'):
         snapshot['schedule'] = snapshot['schedule'][:question + question % 2]
         if question % 2 and len(snapshot['schedule']) != question + 1:
-            raise ValueError('The saved game has no pending peripheral question.')
+            raise ValueError('The saved game has no pending off-center question.')
         if rewound and question%2:
             from wall_break import resized_schedule
             snapshot['schedule']=resized_schedule(snapshot)
@@ -209,7 +210,7 @@ class StartingPointMenu:
     def draw(self):
         d, pg = self.display, self.display.pg
         s = d.px
-        d.clear()
+        d.screen.fill(BG)
         width = min(s(820), d.width-s(40))
         left, top = (d.width-width)//2, max(s(10), (d.height-s(680))//2)
         def label(text, x, y, color=(225,232,243), available=None):
@@ -217,14 +218,14 @@ class StartingPointMenu:
             while text and d.ui_font.size(text)[0] > limit:
                 text = text[:-1]
             d.screen.blit(d.ui_font.render(text, True, color), (x,y))
-        label('LOAD STARTING POINT',left,top)
+        d.screen.blit(d.title_font.render('Load starting point',True,TEAL),(left,top))
         label('Select a point and choose whether to include its answer history.',left,top+s(35),(160,178,200))
         self.boxes = {}
         offset = (self.selected//6)*6
         for index, (_, point) in enumerate(self.points[offset:offset+6], offset):
             box = pg.Rect(left,top+s(80)+(index-offset)*s(55),width,s(49))
             self.boxes[index] = box
-            pg.draw.rect(d.screen,(35,90,105) if index==self.selected else (29,42,60),box,border_radius=s(5))
+            card(d,box,selected=index==self.selected)
             label(point['name'],box.x+s(12),box.y+s(6),available=width-s(24))
             detail = ('Invalid starting point' if point.get('error') else
                       f"{point.get('source','Saved game')} | Question {point.get('question','?')}")
@@ -232,14 +233,14 @@ class StartingPointMenu:
         if not self.points:
             label('No starting points yet. Save one from Previous runs.',left,top+s(100))
         self.history_box = pg.Rect(left,top+s(435),width,s(45))
-        pg.draw.rect(d.screen,(35,75,100),self.history_box,border_radius=s(5))
+        card(d,self.history_box)
         label('Answer history: '+('Include previous answers' if self.include_history else 'New answers only'),
               left+s(12),top+s(447),available=width-s(24))
         label('Progress and settings are kept; play time starts fresh.',left,top+s(495),(160,178,200))
         self.back_box = pg.Rect(left,top+s(600),s(160),s(40))
         self.start_box = pg.Rect(left+width-s(220),top+s(600),s(220),s(40))
-        pg.draw.rect(d.screen,(66,55,65),self.back_box,border_radius=s(5))
-        pg.draw.rect(d.screen,(38,121,111) if self.points else (33,39,48),self.start_box,border_radius=s(5))
+        card(d,self.back_box)
+        card(d,self.start_box,primary=True,enabled=bool(self.points))
         label('Back',self.back_box.x+s(18),self.back_box.y+s(10))
         label('Load  [Enter]',self.start_box.x+s(18),self.start_box.y+s(10))
         label(self.error or 'Up/down: select. Space: toggle history. Enter: load.',
@@ -280,7 +281,7 @@ class StartingPointMenu:
     def show(self):
         while not self.back and self.result is None:
             self.draw()
-            for event in self.display.pg.event.get():
+            for event in self.display.menu_events(self):
                 self.handle(event)
             self.display.clock.tick(60)
         return self.result

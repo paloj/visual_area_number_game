@@ -7,7 +7,7 @@ from wall_break import rule_summary
 from menu_theme import BG, PANEL, INK, MUTED, TEAL, card
 TITLES={'adaptive':'Visual Area Benchmark','wall_break':'Wall Break','whole_screen':'Whole screen'}
 DESCRIPTIONS={
- 'adaptive':'Map where you can recognize and solve brief questions while keeping your eyes centered.',
+ 'adaptive':'Map where you can recognize and solve brief questions with a more controlled test.',
  'wall_break':'Clear the board with correct answers. For a more controlled heatmap, choose Visual Area Benchmark.',
  'whole_screen':'Sample locations across the screen to build a broad visual-area map.'}
 TAGS={'adaptive':'MAIN TEST','wall_break':'GAME MODE','whole_screen':'COVERAGE TEST'}
@@ -123,7 +123,11 @@ def draw_setup(menu):
         box=pg.Rect(left,y+s(25),field_width or form_width,s(42));menu.boxes[key]=box
         pg.draw.rect(d.screen,PANEL,box,border_radius=s(6))
         if menu.active==key:pg.draw.rect(d.screen,(90,185,215),box,2,border_radius=s(6))
-        label(menu.values[key],box.x+s(12),box.y+s(10),box.width-s(24))
+        value=menu.values[key]
+        if d.ui_font.size(value)[0]>box.width-s(24):
+            while value and d.ui_font.size(value+'...')[0]>box.width-s(24):value=value[:-1]
+            value+='...'
+        label(value,box.x+s(12),box.y+s(10),box.width-s(24))
     field('name','Player',top+s(145))
     field('exposure','Exposure (ms)',top+s(225),form_width-s(130))
     menu.toggle=pg.Rect(left+form_width-s(120),top+s(250),s(120),s(42))

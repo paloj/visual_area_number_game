@@ -154,6 +154,6 @@ class MainMenuTests(unittest.TestCase):
             self.assertEqual(len(saved['trials']),2)
             self.assertEqual(len(saved['schedule']),4)
             self.assertEqual(len(board_state(saved)[0]),2)
-            self.assertEqual(MenuDisplay.closed,2)
+            self.assertEqual(MenuDisplay.closed,1)  # Only app exit closes the shared window.
             menu.assert_called_once()
             self.assertFalse(args.no_menu);self.assertIsNone(args.resume)
