@@ -10,6 +10,10 @@ from interface_settings import (APP_DEFAULTS,INTERFACE_PRESETS,interface_feature
 
 
 class InterfaceSettingsTests(unittest.TestCase):
+    def test_sharing_tools_default_on_but_explicit_off_is_preserved(self):
+        self.assertTrue(validate_app_settings({})['streaming_tools'])
+        self.assertFalse(validate_app_settings({'streaming_tools':False})['streaming_tools'])
+
     def test_presets_overrides_and_live_updates_are_independent(self):
         for preset in INTERFACE_PRESETS:
             for live in ('auto','on','off'):

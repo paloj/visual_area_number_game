@@ -779,7 +779,7 @@ The bar has an audience selector plus detail and sharing controls:
 - **Detail**: *Simple* shows cards and the heatmap; *Detailed* (default) adds
   comparisons, question difficulty, response times and timing notes; *Technical* also
   lists each selected run's setup and timing counts on the Data page.
-- **Sharing tools**: off by default. When on, the Live page offers share setup.
+- **Sharing tools**: on by default. When on, the Live page offers share setup.
 
 Wall Break runs get a game-style overview (squares cleared, active time, pauses, best
 clear time). Best clear times require a fully cleared board and a complete play
@@ -796,7 +796,7 @@ completion messages and does not change test settings.
 
 #### Live views and sharing
 
-The live heatmap has an **Auto zoom** checkbox. It fits the tested off-center area
+The live heatmap has an **Auto zoom** checkbox, selected by default. It fits the tested off-center area
 with a small margin and keeps the center marker visible. The view expands as new
 locations are tested; turn it off to see the full screen. Share and overlay URLs
 include this choice. With no off-center answers yet, the full screen is shown.
@@ -826,16 +826,34 @@ Overlays never show the player name and have a transparent background.
 
 **Keypad** adds an input overlay with **Numpad**, **Horizontal row** and **Vertical
 column** layouts. Choose **Keyboard keys** or **Numbers only**, then pick a
-highlight color or enter its six-digit hex value. Use its **Open**, **Copy** or
+highlight color or enter its six-digit hex value. Set **Highlight duration** from
+50 to 2000 ms (default 300 ms). Use its **Open**, **Copy** or
 **Preview** button like the other widgets. Layout, style and color stay in the
-copied URL; the suggested Browser Source size follows the layout.
+copied URL; the suggested Browser Source size follows the layout. **Show keypad**
+also displays it beside the main live heatmap (below it for the horizontal layout
+or on narrow screens).
 
-Each gameplay number press flashes for 300 ms, including mapped keyboard and
+Each gameplay number press flashes for the chosen duration, including mapped keyboard and
 controller answers and presses made before a question or after an answer. The
 overlay shows the input, not whether it was accepted or correct. Menu typing is
 excluded. These transient events go directly to the live worker without waiting
 for a save, and are not added to result files. Stale events are discarded instead
 of replaying on connection; slow or disconnected viewers never hold up play.
+
+Live-view choices are cached in the browser and, while the game is available,
+saved in `.live-view-settings` in the saves folder. They carry over to new runs,
+including run-specific views that use another local port. An explicit setting in
+an overlay URL takes precedence without replacing your defaults. If saving is
+unavailable, the page reports whether it could remember settings in the browser;
+reopen it with the game running to synchronize pending choices. Saved Off choices
+for auto zoom or sharing tools remain Off. These preferences never alter test
+settings or saved answers.
+
+The live **View** selector only emphasizes different sections and changes the
+explanation: Standard shows the overview, Gamer emphasizes statistics, Share
+emphasizes sharing controls, and Science emphasizes timing details. On the results
+dashboard, the same selector also chooses which analysis controls are visible.
+Neither selector changes the measurement or turns live updates on or off.
 
 The current-game view and the `.live-token` in the saves folder contain a local
 access token; do not share them. The results report itself remains a static

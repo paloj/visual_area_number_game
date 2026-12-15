@@ -22,7 +22,7 @@ class DashboardUITests(unittest.TestCase):
         from advanced_settings import DEFAULTS
         with TemporaryDirectory() as directory:
             path=Path(directory)
-            save_preferences(path/'player_settings.json','Test',DEFAULTS,app=dict(live_features='off'))
+            save_preferences(path/'player_settings.json','Test',DEFAULTS,app=dict(live_features='off',streaming_tools=False))
             (path/'run.json').write_text(json.dumps(dict(schema_version=1,player='Test',created_at='2026-12-04',
                 grid=3,width=800,height=600,schedule=[],trials=[],sampling='adaptive',status='paused')))
             report=write_dashboard(path)

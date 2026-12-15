@@ -67,7 +67,7 @@ class PlayerSettingsTests(unittest.TestCase):
             self.assertEqual((saved['live_features'],saved['streaming_tools'],saved['detail_level']),('off',True,'research'))
             path.write_text(json.dumps(dict(live_features='sometimes',streaming_tools='yes',detail_level=3)))
             self.assertEqual(load_app_settings(path)['live_features'],'auto')
-            self.assertFalse(load_app_settings(path)['streaming_tools'])
+            self.assertTrue(load_app_settings(path)['streaming_tools'])
         self.assertTrue(live_features_active(dict(live_features='auto',detail_level='detailed')))
         self.assertTrue(live_features_active(dict(live_features='auto',detail_level='research')))
         self.assertTrue(live_features_active(dict(live_features='auto',detail_level='research',streaming_tools=True)))

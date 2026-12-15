@@ -250,7 +250,7 @@ def make_server(path,port=0,token=None,keypad_queue=None):
             self.send_header('Content-Length',str(len(body)))
             self.end_headers()
             try:self.wfile.write(body)
-            except (BrokenPipeError,ConnectionResetError):pass
+            except OSError:pass  # Includes Windows connection-aborted errors when an iframe closes.
     class LiveServer(ThreadingHTTPServer):
         def server_close(self):
             keypad.close()

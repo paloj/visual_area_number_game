@@ -14,23 +14,26 @@ body.stats canvas{display:none}body.stats #cards{display:grid;grid-template-colu
 #keypad[data-layout="numpad"] [data-number="0"]{grid-column:span 2}.digit-key.pressed{background:var(--highlight);color:var(--highlight-ink);border-color:var(--highlight)}
 #keypad[data-style="numbers"] .digit-key{background:transparent;border-color:transparent;text-shadow:0 1px 3px #0009}
 #keypad[data-style="numbers"] .digit-key.pressed{color:var(--highlight);text-shadow:0 0 calc(var(--unit)*.15) var(--highlight)}
+.live-stage{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:center}.live-stage.with-keypad[data-layout="numpad"]{grid-template-columns:minmax(0,1fr) 220px}.live-stage.with-keypad[data-layout="vertical"]{grid-template-columns:minmax(0,1fr) 70px}#mainKeypadPanel[hidden]{display:none}#mainKeypadPanel{min-width:0}#mainKeypadPanel h2{font-size:15px;color:#a0b2c8}#mainKeypadFrame{display:block;width:100%;border:0;background:transparent;aspect-ratio:3/4}.live-stage[data-layout="horizontal"] #mainKeypadPanel{width:100%;max-width:900px;justify-self:center}.live-stage[data-layout="horizontal"] #mainKeypadFrame{aspect-ratio:10/1}.live-stage[data-layout="vertical"] #mainKeypadFrame{aspect-ratio:1/10}body.widget #mainKeypadPanel{display:none}@media(max-width:700px){.live-stage.with-keypad[data-layout="numpad"]{grid-template-columns:minmax(0,1fr)}.live-stage[data-layout="numpad"] #mainKeypadPanel{width:180px;justify-self:center}}
 .keypad-settings{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;padding:14px;border:1px solid #3c556f;border-radius:8px}.keypad-settings legend{padding:0 6px}.keypad-settings label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#keypadColorHex{width:100px}#keypadColor{width:48px;height:44px;padding:4px}#keypadError{color:#ffb68f;width:100%}
 @media(max-width:650px){body{padding:14px}.link{grid-template-columns:minmax(0,1fr) auto auto auto}.link>div{grid-column:1/-1}#embed label{margin-right:0}}
 body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px}body[data-audience="science"] #details{border-left:3px solid #65cdbb;padding-left:12px}body[data-audience="share"] #tools{border-left:3px solid #65cdbb;padding-left:12px}
 </style>
 <header><div><h1>Visual Area · Live</h1><p id="run">Waiting for saved results…</p></div><div id="connection" role="status">Connecting…</div></header>
 <nav id="topnav" aria-label="Dashboard navigation"></nav>
-<div class="cards" id="cards"></div><canvas id="map" width="1280" height="720" aria-label="Growing off-center accuracy heatmap"></canvas><div id="waiting" role="status"></div>
+<div class="cards" id="cards"></div><div class="live-stage" id="liveStage"><canvas id="map" width="1280" height="720" aria-label="Growing off-center accuracy heatmap"></canvas><aside id="mainKeypadPanel" hidden><h2>Live keypad</h2><iframe id="mainKeypadFrame" title="Live keypad"></iframe></aside></div><div id="waiting" role="status"></div>
 <div id="keypad" role="img" aria-label="Live game number inputs"><div id="keypadKeys"></div></div>
 <p id="details"></p><small class="caption">Off-center accuracy · grey: unmeasured · red: 0% · yellow: 50% · green: 100%. Timing-flagged answers included. Small samples remain uncertain.</small>
-<div id="tools"><label>View <select id="audience"><option value="standard">Standard</option><option value="gamer">Gamer</option><option value="share">Share</option><option value="science">Science</option></select></label><label><input id="shareTools" type="checkbox"> Sharing tools</label><label><input id="autoZoom" type="checkbox"> Auto zoom</label><button id="copy">Copy share URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
+<div id="tools"><label title="Emphasizes statistics, sharing controls, or timing details. Does not change the test or results.">View <select id="audience"><option value="standard">Standard</option><option value="gamer">Gamer</option><option value="share">Share</option><option value="science">Science</option></select></label><label><input id="shareTools" type="checkbox"> Sharing tools</label><label><input id="autoZoom" type="checkbox"> Auto zoom</label><label><input id="showKeypad" type="checkbox"> Show keypad</label><button id="copy">Copy share URL</button><label><input id="names" type="checkbox"> Show player name</label><button id="fullscreen">Fullscreen</button><span id="copied"></span></div>
+<p id="settingsStatus" class="help note" role="status"></p>
 <section id="embed"><h2 id="setup">Share setup</h2><p class="help" id="widgetHelp">Transparent heatmap, stats, and keypad overlays. Copy a URL into an OBS Browser Source at the suggested size, or open it in a browser tab.</p>
 <fieldset class="keypad-settings"><legend>Keypad overlay</legend>
 <label>Layout <select id="keypadLayout"><option value="numpad">Numpad</option><option value="horizontal">Horizontal row</option><option value="vertical">Vertical column</option></select></label>
 <label>Style <select id="keypadStyle"><option value="keys">Keyboard keys</option><option value="numbers">Numbers only</option></select></label>
 <label>Highlight <input id="keypadColor" type="color" value="#41d2be" aria-label="Keypad highlight color"><input id="keypadColorHex" value="#41D2BE" maxlength="7" aria-label="Keypad highlight hex color" spellcheck="false"></label>
+<label>Highlight duration (ms) <input id="keypadDuration" type="number" min="50" max="2000" step="50" value="300" style="width:100px"></label>
 <span id="keypadError" role="status"></span></fieldset>
-<p class="note">Keypad flashes last 300 ms and show number inputs during play, including mapped keyboard and controller answers. They do not indicate correctness. Layout, style, and color are kept in the overlay URL.</p>
+<p class="note">Keypad flashes show number inputs during play, including mapped keyboard and controller answers. They do not indicate correctness. Duration: 50–2000 ms. Settings are remembered and included in copied overlay URLs.</p>
 <div class="setup"><div><label>Heatmap / stats format <select id="format"></select></label><label>Fallback refresh (ms) <input id="refreshMs" type="number" min="250" max="10000" step="250"></label>
 <div><label><input id="quiet" type="checkbox"> Hide the “Waiting for game” message in the overlay</label></div><div id="links"></div>
 <p class="note">Widget overlays never show your player name. Copied URLs always use real data, never demo data.</p><button id="copyDemo">Copy positioning URL (demo data)</button> <span id="copiedDemo"></span>
@@ -42,10 +45,16 @@ body[data-audience="gamer"] #cards{border-top:3px solid #65cdbb;padding-top:12px
 'use strict';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),current=location.protocol==='file:';let last=null;
 const currentToken='__CURRENT_TOKEN__',currentBase='http://127.0.0.1:__CURRENT_PORT__',resultsFile='__RESULTS_FILE__';
+const settingsToken='__VIEW_SETTINGS_TOKEN__',liveStoreKey='vaLiveView:v1';
 const hubPrefs=(()=>{try{return JSON.parse('__HUB_PREFS__')}catch(e){return {}}})();
+function readLivePreferences(){try{const saved=JSON.parse(localStorage.getItem(liveStoreKey)||'{}');return saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{}}catch(e){return {}}}
+let livePrefs=readLivePreferences(),preferenceRevision=0,pendingPreferences=null,savingPreferences=false;
+function viewChoice(key,fallback){return params.has(key)?params.get(key)==='1':typeof livePrefs[key]==='boolean'?livePrefs[key]:fallback}
+function settingsEndpoint(){const url=new URL('/view-settings',current?currentBase:location.origin);url.searchParams.set('token',settingsToken);return url.href}
 const requestedView=current?params.get('view'):{'/heatmap':'heatmap','/stats':'stats','/keypad':'keypad'}[location.pathname];
 const view=['heatmap','stats','keypad'].includes(requestedView)?requestedView:'full',clampMs=v=>Math.min(10000,Math.max(250,Math.round(Number(v))||1000));
-const streamTools=params.has('tools')?params.get('tools')==='1':hubPrefs.streaming_tools===true,demo=params.get('demo')==='1';
+let streamTools=viewChoice('tools',hubPrefs.streaming_tools!==false);
+const demo=params.get('demo')==='1';
 let pollMs=clampMs(params.get('refresh')??1000);
 if(view!=='full'){document.documentElement.classList.add('widget');document.body.classList.add('widget',view)}
 if(params.get('stream')==='1')document.body.classList.add('stream');
@@ -56,17 +65,19 @@ const audiences=['standard','gamer','share','science'];
 const audienceDefault={standard:'standard',play:'gamer',research:'science'}[hubPrefs.interface_preset]||'standard';
 let audience=audiences.includes(params.get('audience'))?params.get('audience'):audienceDefault;
 function emphasizeAudience(){document.body.dataset.audience=audience;$('audience').value=audience;$('shareTools').checked=streamTools;
-$('audienceHint').textContent={standard:'Live progress and measured performance.',gamer:'Follow game progress and clear times while you play.',share:'Prepare a browser view or OBS overlay. Sharing tools do not turn live updates on.',science:'Inspect accuracy and timing quality. Live updates are controlled separately in the game.'}[audience]}
+$('audienceHint').textContent={standard:'Standard emphasizes the full live overview.',gamer:'Gamer emphasizes the statistics cards and game progress.',share:'Share emphasizes sharing controls and overlay setup.',science:'Science emphasizes timing details.'}[audience]+' View changes presentation only; it does not change tests, results, or live updates.'}
 $('audience').onchange=()=>{audience=$('audience').value;emphasizeAudience();const url=new URL(location.href);url.searchParams.set('audience',audience);history.replaceState(null,'',url.href)};
-$('shareTools').onchange=()=>{const url=new URL(location.href);url.searchParams.set('tools',$('shareTools').checked?'1':'0');url.searchParams.set('audience',audience);location.href=url.href};
+$('shareTools').onchange=()=>{streamTools=$('shareTools').checked;document.body.classList.toggle('tools',streamTools&&view==='full');if(streamTools&&view==='full')renderLinks();renderNavigation();rememberLivePreferences()};
 emphasizeAudience();
 $('names').checked=params.get('name')==='1';
-$('autoZoom').checked=params.get('zoom')==='1';
-$('autoZoom').onchange=()=>{const url=new URL(location.href);url.searchParams.set('zoom',$('autoZoom').checked?'1':'0');history.replaceState(null,'',url.href);if(last)drawMap(last);if(view==='full'&&streamTools)renderLinks()};
+$('autoZoom').checked=viewChoice('zoom',true);
+$('autoZoom').onchange=()=>{if(last)drawMap(last);if(view==='full'&&streamTools)renderLinks();rememberLivePreferences()};
+$('showKeypad').checked=viewChoice('show_keypad',false);
+$('showKeypad').onchange=()=>{renderMainKeypad();rememberLivePreferences()};
 function keypadColor(value){return /^#?[0-9a-f]{6}$/i.test(value||'')?'#'+value.replace('#','').toUpperCase():null}
-function keypadOptions(search){return {layout:['numpad','horizontal','vertical'].includes(search.get('keypad_layout'))?search.get('keypad_layout'):'numpad',style:search.get('keypad_style')==='numbers'?'numbers':'keys',color:keypadColor(search.get('keypad_color'))||'#41D2BE'}}
+function keypadOptions(search,saved=livePrefs){const get=key=>search.has(key)?search.get(key):saved[key],duration=Number(get('keypad_ms'));return {layout:['numpad','horizontal','vertical'].includes(get('keypad_layout'))?get('keypad_layout'):'numpad',style:get('keypad_style')==='numbers'?'numbers':'keys',color:keypadColor(get('keypad_color'))||'#41D2BE',duration:Number.isInteger(duration)&&duration>=50&&duration<=2000?duration:300}}
 let keypadConfig=keypadOptions(params),keypadStream=null,keypadCursor=null,keypadConnected=false;
-const keypadTimers=new Map(),keypadNodes=new Map(),KEYPAD_FLASH_MS=300;
+const keypadTimers=new Map(),keypadNodes=new Map();
 function clearKeypad(){for(const timer of keypadTimers.values())clearTimeout(timer);keypadTimers.clear();for(const node of keypadNodes.values())node.classList.remove('pressed')}
 function sizeKeypad(){
 const columns=keypadConfig.layout==='numpad'?3:keypadConfig.layout==='horizontal'?10:1,rows=keypadConfig.layout==='numpad'?4:keypadConfig.layout==='horizontal'?1:10;
@@ -77,8 +88,8 @@ clearKeypad();keypadNodes.clear();const root=$('keypad'),keys=$('keypadKeys');ke
 const rgb=[1,3,5].map(i=>parseInt(keypadConfig.color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4),light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
 root.style.setProperty('--highlight-ink',light>.179?'#000000':'#ffffff');
 for(const n of keypadConfig.layout==='numpad'?[7,8,9,4,5,6,1,2,3,0]:[1,2,3,4,5,6,7,8,9,0]){const key=document.createElement('div');key.className='digit-key';key.dataset.number=String(n);key.textContent=String(n);keys.append(key);keypadNodes.set(n,key)}sizeKeypad()}
-function flashKeypad(number,age){const node=keypadNodes.get(number);if(!node||!Number.isFinite(age)||age<0||age>=KEYPAD_FLASH_MS)return;
-clearTimeout(keypadTimers.get(number));node.classList.add('pressed');keypadTimers.set(number,setTimeout(()=>{node.classList.remove('pressed');keypadTimers.delete(number)},KEYPAD_FLASH_MS-age))}
+function flashKeypad(number,age){const node=keypadNodes.get(number);if(!node||!Number.isFinite(age)||age<0||age>=keypadConfig.duration)return;
+clearTimeout(keypadTimers.get(number));node.classList.add('pressed');keypadTimers.set(number,setTimeout(()=>{node.classList.remove('pressed');keypadTimers.delete(number)},keypadConfig.duration-age))}
 function consumeKeypad(packet){
 if(!packet||typeof packet.stream!=='string'||!Number.isSafeInteger(packet.sequence)||packet.sequence<0||!Array.isArray(packet.events))return;
 if(keypadStream!==packet.stream){clearKeypad();keypadStream=packet.stream;keypadCursor=packet.sequence;return}
@@ -87,14 +98,17 @@ for(const event of packet.events){if(Number.isInteger(event.number)&&event.seque
 keypadCursor=packet.sequence}
 function applyKeypadSettings(color){
 const valid=keypadColor(color);$('keypadError').textContent=valid?'':'Enter a six-digit hex color, such as #41D2BE.';if(!valid)return;
-keypadConfig={layout:$('keypadLayout').value,style:$('keypadStyle').value,color:valid};$('keypadColor').value=valid;$('keypadColorHex').value=valid;
-const url=new URL(location.href);url.searchParams.set('keypad_layout',keypadConfig.layout);url.searchParams.set('keypad_style',keypadConfig.style);url.searchParams.set('keypad_color',valid);history.replaceState(null,'',url.href);
-if(view==='keypad')renderKeypad();if(view==='full'&&streamTools)renderLinks()}
-$('keypadLayout').value=keypadConfig.layout;$('keypadStyle').value=keypadConfig.style;$('keypadColor').value=keypadConfig.color;$('keypadColorHex').value=keypadConfig.color;
+const duration=Number($('keypadDuration').value);if(!Number.isInteger(duration)||duration<50||duration>2000){$('keypadError').textContent='Enter a highlight duration from 50 to 2000 ms.';return}
+keypadConfig={layout:$('keypadLayout').value,style:$('keypadStyle').value,color:valid,duration};syncKeypadControls();
+if(view==='keypad')renderKeypad();if(view==='full'){renderMainKeypad();if(streamTools)renderLinks()}rememberLivePreferences()}
+function syncKeypadControls(){$('keypadLayout').value=keypadConfig.layout;$('keypadStyle').value=keypadConfig.style;$('keypadColor').value=keypadConfig.color;$('keypadColorHex').value=keypadConfig.color;$('keypadDuration').value=keypadConfig.duration}
+syncKeypadControls();
 $('keypadLayout').onchange=$('keypadStyle').onchange=()=>applyKeypadSettings($('keypadColorHex').value);
 $('keypadColor').oninput=()=>applyKeypadSettings($('keypadColor').value);
 $('keypadColorHex').oninput=()=>{const color=$('keypadColorHex').value.trim();if(keypadColor(color))applyKeypadSettings(color)};
 $('keypadColorHex').onchange=()=>applyKeypadSettings($('keypadColorHex').value.trim());
+$('keypadDuration').oninput=()=>{const duration=Number($('keypadDuration').value);if(Number.isInteger(duration)&&duration>=50&&duration<=2000)applyKeypadSettings($('keypadColorHex').value.trim())};
+$('keypadDuration').onchange=()=>applyKeypadSettings($('keypadColorHex').value.trim());
 if(view==='keypad')renderKeypad();
 const percent=s=>s.n?(100*s.correct/s.n).toFixed(1)+'%':'—';
 function draw(d){
@@ -164,13 +178,18 @@ if(!demo&&typeof EventSource!=='undefined'){
     window.addEventListener('pagehide',()=>{clearKeypad();events.close()});
 }
 $('names').onchange=()=>{if(last)draw(last)};
-$('copy').onclick=async()=>{const url=new URL(location.href);url.search='?stream=1'+($('names').checked?'&name=1':'')+($('autoZoom').checked?'&zoom=1':'');try{await navigator.clipboard.writeText(url.href);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url.href}};
+function mainShareUrl(){const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('stream','1');url.searchParams.set('zoom',$('autoZoom').checked?'1':'0');url.searchParams.set('show_keypad',$('showKeypad').checked?'1':'0');if($('names').checked)url.searchParams.set('name','1');setKeypadParams(url);return url.href}
+$('copy').onclick=async()=>{const url=mainShareUrl();try{await navigator.clipboard.writeText(url);$('copied').textContent='Copied — paste into your Browser Source.'}catch(e){$('copied').textContent=url}};
 const formats={square:['Square',720,720],horizontal:['Horizontal banner',1280,360],vertical:['Vertical sidebar',360,1280],landscape:['Landscape 16:9',1280,720]};
 const widgets={heatmap:['Off-center heatmap'],stats:['Mini stats'],keypad:['Keypad']};
 for(const [key,[name]] of Object.entries(formats))$('format').append(new Option(name,key));
 $('format').value='square';$('refreshMs').value=pollMs;
-function widgetUrl(name,useDemo=false){const url=current?new URL(location.href):new URL('/'+name,location.origin);if(current){url.search='';url.hash='';url.searchParams.set('view',name)}url.searchParams.set('refresh',pollMs);if($('autoZoom').checked)url.searchParams.set('zoom','1');if($('quiet').checked)url.searchParams.set('quiet','1');if(name==='keypad'){url.searchParams.set('keypad_layout',keypadConfig.layout);url.searchParams.set('keypad_style',keypadConfig.style);url.searchParams.set('keypad_color',keypadConfig.color)}if(useDemo)url.searchParams.set('demo','1');return url.href}
+function widgetUrl(name,useDemo=false){const url=current?new URL(location.href):new URL('/'+name,location.origin);if(current){url.search='';url.hash='';url.searchParams.set('view',name)}url.searchParams.set('refresh',pollMs);url.searchParams.set('zoom',$('autoZoom').checked?'1':'0');if($('quiet').checked)url.searchParams.set('quiet','1');if(name==='keypad')setKeypadParams(url);if(useDemo)url.searchParams.set('demo','1');return url.href}
+function setKeypadParams(url){url.searchParams.set('keypad_layout',keypadConfig.layout);url.searchParams.set('keypad_style',keypadConfig.style);url.searchParams.set('keypad_color',keypadConfig.color);url.searchParams.set('keypad_ms',keypadConfig.duration)}
 function widgetSize(name){return name==='keypad'?({numpad:['Numpad',360,480],horizontal:['Horizontal row',1000,100],vertical:['Vertical column',100,1000]}[keypadConfig.layout]):formats[$('format').value]}
+function renderMainKeypad(){
+const enabled=view==='full'&&$('showKeypad').checked,panel=$('mainKeypadPanel'),frame=$('mainKeypadFrame');panel.hidden=!enabled;$('liveStage').classList.toggle('with-keypad',enabled);$('liveStage').dataset.layout=keypadConfig.layout;
+if(enabled){const src=widgetUrl('keypad',demo);if(frame.getAttribute('src')!==src)frame.src=src}else if(frame.getAttribute('src'))frame.removeAttribute('src')}
 function renderPreview(){const [,w,h]=widgetSize($('previewWidget').value),box=$('previewBox'),frame=$('previewFrame'),scale=Math.min(1,520/w,520/h,(box.parentElement.clientWidth||520)/w),src=widgetUrl($('previewWidget').value,$('demoPreview').checked);
 box.style.width=Math.round(w*scale)+'px';box.style.height=Math.round(h*scale)+'px';frame.style.width=w+'px';frame.style.height=h+'px';frame.style.transform=`scale(${scale})`;if(frame.getAttribute('src')!==src)frame.src=src}
 function renderLinks(){$('links').replaceChildren();
@@ -185,10 +204,35 @@ $('format').onchange=renderLinks;$('quiet').onchange=renderLinks;$('previewWidge
 $('refreshMs').onchange=()=>{pollMs=clampMs($('refreshMs').value);$('refreshMs').value=pollMs;renderLinks()};
 $('copyDemo').onclick=async()=>{const url=widgetUrl($('previewWidget').value,true);try{await navigator.clipboard.writeText(url);$('copiedDemo').textContent='Copied — for positioning only; replace it with the normal URL before going live.'}catch(e){$('copiedDemo').textContent=url}};
 $('fullscreen').onclick=()=>document.documentElement.requestFullscreen();
-if(current&&view==='full'){const nav=$('topnav'),add=(text,href,extra={})=>{const a=document.createElement('a');a.textContent=text;a.href=href;if(extra.current)a.setAttribute('aria-current','page');if(extra.cls)a.className=extra.cls;nav.append(a)};
+function renderNavigation(){if(current&&view==='full'){const nav=$('topnav');nav.replaceChildren();const add=(text,href,extra={})=>{const a=document.createElement('a');a.textContent=text;a.href=href;if(extra.current)a.setAttribute('aria-current','page');if(extra.cls)a.className=extra.cls;if(extra.toggle)a.onclick=e=>{e.preventDefault();$('shareTools').checked=!streamTools;$('shareTools').onchange()};nav.append(a)};
 add('Results',resultsFile);add('Live','#',{current:true});if(streamTools)add('Share setup','#setup');
-const flip=new URL(location.href);flip.searchParams.set('tools',streamTools?'0':'1');flip.hash='';add(streamTools?'Hide sharing tools':'Show sharing tools',flip.href,{cls:'quiet'})}
-else $('topnav').hidden=true;
+const flip=new URL(location.href);flip.searchParams.set('tools',streamTools?'0':'1');flip.hash='';add(streamTools?'Hide sharing tools':'Show sharing tools',flip.href,{cls:'quiet',toggle:true})}
+else $('topnav').hidden=true}
+function currentViewPreferences(){return {keypad_layout:keypadConfig.layout,keypad_style:keypadConfig.style,keypad_color:keypadConfig.color,keypad_ms:keypadConfig.duration,zoom:$('autoZoom').checked,tools:streamTools,show_keypad:$('showKeypad').checked}}
+function rememberLivePreferences(){
+preferenceRevision++;livePrefs=currentViewPreferences();const url=new URL(location.href);for(const [key,value] of Object.entries(livePrefs))url.searchParams.set(key,typeof value==='boolean'?(value?'1':'0'):value);history.replaceState(null,'',url.href);
+try{localStorage.setItem(liveStoreKey,JSON.stringify(livePrefs));localStorage.setItem(liveStoreKey+':pending','1')}catch(e){}
+pendingPreferences={...livePrefs};saveRememberedPreferences()}
+async function saveRememberedPreferences(){
+if(savingPreferences)return;savingPreferences=true;
+try{while(pendingPreferences){const values=pendingPreferences;pendingPreferences=null;
+try{const response=await fetch(settingsEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Unavailable');
+if(!pendingPreferences){try{localStorage.removeItem(liveStoreKey+':pending')}catch(e){}$('settingsStatus').textContent='Live-view settings saved for future runs.'}}
+catch(e){let stored=false;try{stored=localStorage.getItem(liveStoreKey)!==null}catch(error){}$('settingsStatus').textContent=stored?'Saved in this browser only. Open the game and reload this view to save for future runs.':'Could not save preferences. Keep the configured URL to reuse these settings.'}}}
+finally{savingPreferences=false}}
+async function loadRememberedPreferences(){
+const revision=preferenceRevision;
+try{const response=await fetch(settingsEndpoint(),{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!response.ok)return;const saved=await response.json();if(revision!==preferenceRevision)return;
+let pending=false;try{pending=localStorage.getItem(liveStoreKey+':pending')==='1'}catch(e){}
+if(pending){if(view==='full')rememberLivePreferences();return}
+if(!saved||typeof saved!=='object'||Array.isArray(saved)||!Object.keys(saved).length)return;
+livePrefs=saved;try{localStorage.setItem(liveStoreKey,JSON.stringify(saved))}catch(e){}
+keypadConfig=keypadOptions(params);syncKeypadControls();if(view==='keypad')renderKeypad();
+streamTools=viewChoice('tools',hubPrefs.streaming_tools!==false);$('shareTools').checked=streamTools;document.body.classList.toggle('tools',streamTools&&view==='full');
+$('autoZoom').checked=viewChoice('zoom',true);$('showKeypad').checked=viewChoice('show_keypad',false);
+if(last)drawMap(last);renderMainKeypad();renderNavigation();if(view==='full'&&streamTools)renderLinks();
+}catch(e){/* Local preferences and URL choices remain usable without the game. */}}
+renderNavigation();renderMainKeypad();loadRememberedPreferences();
 if(view==='full'&&streamTools)renderLinks();
 if(view!=='full')$('waiting').textContent=waitingText();
 refresh();
